@@ -91,6 +91,42 @@ gateway or remote connector (MCP endpoint is `/mcp` on the bound host:port).
 
 > **Note**: For trading capabilities, you must set up an approval backend: either a Discord bot (see [Discord Setup Guide](docs/discord-setup.md)) or Signal via a local [signal-cli REST daemon](https://github.com/bbernhard/signal-cli-rest-api) running in `MODE=json-rpc` (or `json-rpc-native`). Configure either backend, not both. (The `signal` extra declares the websockets dependency explicitly; a default install already includes it transitively.)
 
+## Container Control Panel
+
+The container defaults to an HTTP startup page on port `8080`. The page starts
+and stops a managed streamable-HTTP MCP process, displays its logs, and exposes
+runtime configuration for the MCP port and OAuth callback URL. The MCP endpoint
+defaults to port `8000`.
+
+The default callback URL is `https://127.0.0.1:8443/callback`. The control
+panel runs a separate HTTPS listener on port `8443`, generates a local
+self-signed certificate if one is missing, captures the Schwab callback,
+exchanges it through `schwab-py`, and writes the token to the standard token
+file. The browser will show a certificate warning for this local callback
+certificate; continue only after verifying the address is
+`https://127.0.0.1:8443/callback`.
+
+When startup or periodic token checks find that OAuth reauthentication is
+needed, the startup page opens a new tab to Schwab. After callback completion,
+the token is saved and a previously requested/running MCP process is restarted.
+
+The managed MCP process is stopped manually from the page, or automatically at
+the configured weekday close. Auto-stop is enabled by default at
+`16:00 America/New_York`.
+
+Environment variables for the control panel:
+
+| Variable | Description | Default |
+|---|---|---|
+| `SCHWAB_MCP_UI_HOST` | Startup page bind host | `127.0.0.1` (container command uses `0.0.0.0`) |
+| `SCHWAB_MCP_UI_PORT` | Startup page port | `8080` |
+| `SCHWAB_MCP_SERVER_HOST` | Managed MCP bind host | `127.0.0.1` (container command uses `0.0.0.0`) |
+| `SCHWAB_MCP_SERVER_PORT` | Managed MCP port | `8000` |
+| `SCHWAB_CALLBACK_URL` | Local HTTPS OAuth callback | `https://127.0.0.1:8443/callback` |
+| `SCHWAB_MCP_AUTO_STOP` | Enable close-time auto-stop | `true` |
+| `SCHWAB_MCP_AUTO_STOP_TIME` | Weekday close time | `16:00` |
+| `SCHWAB_MCP_AUTO_STOP_TIMEZONE` | IANA close-time timezone | `America/New_York` |
+
 ## Configuration
 
 You can configure the server using CLI flags or Environment Variables.
@@ -110,15 +146,44 @@ You can configure the server using CLI flags or Environment Variables.
 
 ### Container Usage
 
-A Docker/Podman image is available at `ghcr.io/jkoelker/schwab-mcp`.
+A Docker/Podman image is available at `ghcr.io/jkoelker/schwab-mcp`. Publish the
+startup page, MCP, and OAuth callback ports, and persist the token/certificate
+directory:
+
+On macOS:
+
+```bash
+./scripts/run-container.sh --build
+```
+
+On Windows PowerShell:
+
+```powershell
+.\scripts\run-container.ps1 -Build
+```
+
+The scripts build `schwab-mcp:local`, publish `8080`/`8000`/`8443`, and persist
+tokens using the platform-specific application data directory. After the first
+build, omit `--build`/`-Build` to start the image without rebuilding it.
+Set `SCHWAB_MCP_IMAGE` to use a published image instead.
+
+To run manually:
 
 ```bash
 podman run --rm -it \
+  -p 8080:8080 \
+  -p 8000:8000 \
+  -p 8443:8443 \
   --env SCHWAB_CLIENT_ID=... \
   --env SCHWAB_CLIENT_SECRET=... \
-  -v ~/.local/share/schwab-mcp:/schwab-mcp \
-  ghcr.io/jkoelker/schwab-mcp:latest server --token-path /schwab-mcp/token.yaml
+  --env SCHWAB_CALLBACK_URL=https://127.0.0.1:8443/callback \
+  -v ~/.local/share/schwab-mcp:/root/.local/share/schwab-mcp \
+  ghcr.io/jkoelker/schwab-mcp:latest
 ```
+
+Open `http://localhost:8080` and use the startup page. Ensure the Schwab
+developer app is registered with the same callback URL, exactly as entered on
+the page.
 
 ## Available Tools
 

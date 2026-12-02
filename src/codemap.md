@@ -2,11 +2,12 @@
 
 ## Responsibility
 
-`src/` contains the installable Python package for the Schwab Model Context Protocol server. Its only application package is `schwab_mcp`, which exposes a Click CLI, Schwab OAuth/token management, a FastMCP stdio server, request context wiring, static MCP resources, order preview caching, approval-gated write tooling, and registered Schwab API tools.
+`src/` contains the installable Python package for the Schwab Model Context Protocol server. Its only application package is `schwab_mcp`, which exposes a Click CLI, Schwab OAuth/token management, a browser control panel for containerized operation, a FastMCP stdio/HTTP server, request context wiring, static MCP resources, order preview caching, approval-gated write tooling, and registered Schwab API tools.
 
 ## Design
 
 - `src/schwab_mcp/__init__.py` is the package entry point proxy; `main()` lazily imports `schwab_mcp.cli.main` so importing the package does not eagerly load CLI dependencies.
+- `src/schwab_mcp/control_panel.py` is the additive container runtime layer. It serves the HTTP startup page, captures a managed `server --http` child's output, schedules weekday auto-stop, and owns the separate HTTPS OAuth callback listener and token exchange.
 - `src/schwab_mcp/cli.py` is the command boundary. It resolves credentials from flags, environment variables, and local credential files, then creates authenticated Schwab clients and server dependencies.
 - `src/schwab_mcp/server.py` adapts a Schwab `AsyncClient` into a FastMCP server, using lifespan-scoped dependency injection and a tool result transform strategy: Toon encoding by default or stripped JSON with `--json`.
 - `src/schwab_mcp/context.py` centralizes shared runtime state in `SchwabServerContext` and exposes typed protocol facades through `SchwabContext` properties.

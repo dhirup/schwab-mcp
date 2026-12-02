@@ -18,6 +18,15 @@ from schwab_mcp.approvals import (
     SignalApprovalManager,
     SignalApprovalSettings,
 )
+from schwab_mcp.control_panel import (
+    DEFAULT_AUTO_STOP_TIME,
+    DEFAULT_AUTO_STOP_TIMEZONE,
+    DEFAULT_CALLBACK_URL,
+    ControlPanelSettings,
+    parse_close_time,
+    run_control_panel,
+    validate_callback_url,
+)
 from schwab_mcp.server import SchwabMCPServer, send_error_response
 
 APP_NAME = "schwab-mcp"
@@ -521,6 +530,138 @@ def save_credentials(client_id: str, client_secret: str) -> None:
     path = tokens.credentials_path(APP_NAME)
     tokens.save_credentials(path, client_id, client_secret)
     click.echo(f"Credentials saved to: {path}")
+
+
+@cli.command("control-panel")
+@click.option(
+    "--ui-host",
+    type=str,
+    default="127.0.0.1",
+    envvar="SCHWAB_MCP_UI_HOST",
+    show_default=True,
+    help="Host interface for the startup page.",
+)
+@click.option(
+    "--ui-port",
+    type=click.IntRange(1, 65535),
+    default=8080,
+    envvar="SCHWAB_MCP_UI_PORT",
+    show_default=True,
+    help="Port for the startup page.",
+)
+@click.option(
+    "--mcp-host",
+    type=str,
+    default="127.0.0.1",
+    envvar="SCHWAB_MCP_SERVER_HOST",
+    show_default=True,
+    help="Host interface for the managed streamable-HTTP MCP server.",
+)
+@click.option(
+    "--mcp-port",
+    type=click.IntRange(1, 65535),
+    default=8000,
+    envvar="SCHWAB_MCP_SERVER_PORT",
+    show_default=True,
+    help="Port for the managed MCP server.",
+)
+@click.option(
+    "--callback-url",
+    type=str,
+    default=DEFAULT_CALLBACK_URL,
+    envvar="SCHWAB_CALLBACK_URL",
+    show_default=True,
+    help="Local HTTPS callback URL registered with the Schwab developer app.",
+)
+@click.option(
+    "--base-url",
+    type=str,
+    default="https://api.schwabapi.com",
+    envvar="SCHWAB_BASE_URL",
+    show_default=True,
+    help="Schwab API base URL.",
+)
+@click.option(
+    "--token-path",
+    type=str,
+    default=tokens.token_path(APP_NAME),
+    show_default=True,
+    help="Path to the Schwab token file.",
+)
+@click.option(
+    "--auto-stop-time",
+    type=str,
+    default=DEFAULT_AUTO_STOP_TIME,
+    envvar="SCHWAB_MCP_AUTO_STOP_TIME",
+    show_default=True,
+    help="Weekday MCP auto-stop time in HH:MM.",
+)
+@click.option(
+    "--auto-stop-timezone",
+    type=str,
+    default=DEFAULT_AUTO_STOP_TIMEZONE,
+    envvar="SCHWAB_MCP_AUTO_STOP_TIMEZONE",
+    show_default=True,
+    help="IANA timezone for the auto-stop time.",
+)
+@click.option(
+    "--auto-stop/--no-auto-stop",
+    default=True,
+    envvar="SCHWAB_MCP_AUTO_STOP",
+    show_default=True,
+    help="Stop the MCP process automatically at the configured weekday close.",
+)
+@click.option(
+    "--no-technical-tools",
+    default=False,
+    is_flag=True,
+    help="Disable optional technical-analysis tools in the managed server.",
+)
+@click.option(
+    "--json",
+    "json_output",
+    default=False,
+    is_flag=True,
+    help="Return stripped JSON instead of Toon from managed MCP tools.",
+)
+def control_panel(
+    ui_host: str,
+    ui_port: int,
+    mcp_host: str,
+    mcp_port: int,
+    callback_url: str,
+    base_url: str,
+    token_path: str,
+    auto_stop_time: str,
+    auto_stop_timezone: str,
+    auto_stop: bool,
+    no_technical_tools: bool,
+    json_output: bool,
+) -> int:
+    """Run the browser UI that supervises the MCP server and Schwab OAuth."""
+    try:
+        parse_close_time(auto_stop_time)
+        validate_callback_url(callback_url)
+        run_control_panel(
+            ControlPanelSettings(
+                ui_host=ui_host,
+                ui_port=ui_port,
+                mcp_host=mcp_host,
+                mcp_port=mcp_port,
+                callback_url=callback_url,
+                base_url=base_url,
+                token_path=token_path,
+                no_technical_tools=no_technical_tools,
+                json_output=json_output,
+                auto_stop_enabled=auto_stop,
+                auto_stop_time=auto_stop_time,
+                auto_stop_timezone=auto_stop_timezone,
+            )
+        )
+        return 0
+    except (OSError, TypeError, ValueError) as exc:
+        click.echo(f"Error running control panel: {exc}", err=True)
+        raise SystemExit(1) from exc
 
 
 def main():

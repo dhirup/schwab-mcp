@@ -62,5 +62,7 @@ LABEL org.opencontainers.image.title="Schwab MCP Server" \
       org.opencontainers.image.description="Model Context Protocol server for Schwab built on schwab-mcp." \
       org.opencontainers.image.source="https://github.com/jkoelker/schwab-mcp"
 
+EXPOSE 8080 8000 8443
+
 ENTRYPOINT ["schwab-mcp"]
-CMD ["server"]
+CMD ["control-panel", "--ui-host", "0.0.0.0", "--ui-port", "8080", "--mcp-host", "0.0.0.0", "--mcp-port", "8000"]

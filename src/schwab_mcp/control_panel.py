@@ -1,0 +1,871 @@
+"""Browser control panel and supervisor for containerized Schwab MCP."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import logging
+import os
+import re
+import ssl
+import subprocess
+import sys
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass
+from datetime import UTC, datetime, time as dt_time, timedelta
+from html import escape
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+from zoneinfo import ZoneInfo
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+from schwab import auth as schwab_auth
+from schwab.client import AsyncClient
+
+from schwab_mcp import auth as mcp_auth, tokens
+
+logger = logging.getLogger(__name__)
+
+APP_NAME = "schwab-mcp"
+DEFAULT_CALLBACK_URL = "https://127.0.0.1:8443/callback"
+DEFAULT_AUTO_STOP_TIME = "16:00"
+DEFAULT_AUTO_STOP_TIMEZONE = "America/New_York"
+_LOG_LIMIT = 500
+_TOKEN_CHECK_INTERVAL_SECONDS = 30.0
+_SUPERVISOR_INTERVAL_SECONDS = 1.0
+_PROCESS_STOP_TIMEOUT_SECONDS = 10.0
+_AUTH_LOG_PATTERN = re.compile(
+    r"LoginRequiredError|invalid_grant|invalid[_ -]token|refresh token.*(failed|invalid|expired)|"
+    r"token.*(invalid|expired).*refresh|401 Unauthorized",
+    re.IGNORECASE,
+)
+
+
+@dataclass(slots=True)
+class ControlPanelSettings:
+    """Configuration for the browser UI, MCP process, and OAuth callback."""
+
+    ui_host: str = "127.0.0.1"
+    ui_port: int = 8080
+    mcp_host: str = "127.0.0.1"
+    mcp_port: int = 8000
+    callback_url: str = DEFAULT_CALLBACK_URL
+    base_url: str = "https://api.schwabapi.com"
+    token_path: str = tokens.token_path(APP_NAME)
+    no_technical_tools: bool = False
+    json_output: bool = False
+    auto_stop_enabled: bool = True
+    auto_stop_time: str = DEFAULT_AUTO_STOP_TIME
+    auto_stop_timezone: str = DEFAULT_AUTO_STOP_TIMEZONE
+
+
+def parse_close_time(value: str) -> dt_time:
+    """Parse a 24-hour HH:MM close time."""
+    try:
+        parsed = datetime.strptime(value, "%H:%M")
+    except ValueError as exc:
+        raise ValueError("close time must be a valid 24-hour HH:MM value") from exc
+    return dt_time(parsed.hour, parsed.minute)
+
+
+def validate_callback_url(value: str) -> tuple[str, int, str]:
+    """Validate a local HTTPS callback URL and return host, port, and path."""
+    parsed = urlsplit(value)
+    host = parsed.hostname
+    if parsed.scheme != "https":
+        raise ValueError("callback URL must use https")
+    if host not in {"127.0.0.1", "localhost"}:
+        raise ValueError("callback URL host must be 127.0.0.1 or localhost")
+    if parsed.username or parsed.password:
+        raise ValueError("callback URL cannot contain credentials")
+    if not parsed.path.startswith("/"):
+        raise ValueError("callback URL path must be absolute")
+    if parsed.query or parsed.fragment:
+        raise ValueError("callback URL cannot contain a query or fragment")
+    port = parsed.port or 443
+    return host, port, parsed.path
+
+
+def next_market_close(
+    now: datetime,
+    close_time: dt_time,
+    timezone_name: str,
+) -> datetime:
+    """Return the next weekday close in UTC."""
+    local_zone = ZoneInfo(timezone_name)
+    local_now = now.astimezone(local_zone)
+    close = local_now.replace(
+        hour=close_time.hour,
+        minute=close_time.minute,
+        second=0,
+        microsecond=0,
+    )
+    if close <= local_now:
+        close += timedelta(days=1)
+    while close.weekday() >= 5:
+        close += timedelta(days=1)
+    return close.astimezone(UTC)
+
+
+def _ensure_ssl_certificate(certificate_path: Path, key_path: Path) -> None:
+    if certificate_path.exists() and key_path.exists():
+        return
+
+    certificate_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    private_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    now = datetime.now(UTC)
+    certificate = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(private_key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - timedelta(minutes=1))
+        .not_valid_after(now + timedelta(days=365))
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [
+                    x509.DNSName("localhost"),
+                    x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
+                ]
+            ),
+            critical=False,
+        )
+        .sign(private_key, hashes.SHA256())
+    )
+
+    key_bytes = private_key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    key_path.write_bytes(key_bytes)
+    key_path.chmod(0o600)
+    certificate_path.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
+    certificate_path.chmod(0o644)
+
+
+class ControlPanel:
+    """Supervise an MCP subprocess and its Schwab authentication state."""
+
+    def __init__(self, settings: ControlPanelSettings) -> None:
+        self.settings = settings
+        self._lock = threading.RLock()
+        self._process: subprocess.Popen[str] | None = None
+        self._process_output_thread: threading.Thread | None = None
+        self._logs: deque[str] = deque(maxlen=_LOG_LIMIT)
+        self._last_event = "MCP server is stopped."
+        self._last_exit_code: int | None = None
+        self._auth_context: Any | None = None
+        self._auth_url: str | None = None
+        self._auth_reason: str | None = None
+        self._restart_after_auth = False
+        self._last_token_check = 0.0
+        self._last_auto_stop_day: str | None = None
+        self._callback_port_change: Any | None = None
+        self._callback_error: str | None = None
+        self._stop_event = threading.Event()
+        self._supervisor = threading.Thread(target=self._supervise, name="mcp-supervisor", daemon=True)
+        self._supervisor.start()
+
+    def set_callback_reconfigure(self, callback: Any) -> None:
+        """Register the HTTPS listener reconfiguration hook."""
+        self._callback_port_change = callback
+
+    def set_callback_error(self, message: str | None) -> None:
+        """Record HTTPS callback listener startup errors for the UI."""
+        with self._lock:
+            self._callback_error = message
+            if message:
+                self._append_log(f"Callback listener: {message}")
+
+    def close(self) -> None:
+        """Stop the supervisor and managed child process."""
+        self._stop_event.set()
+        self.stop_server("control panel shutdown")
+        self._supervisor.join(timeout=2.0)
+
+    def _append_log(self, message: str) -> None:
+        timestamp = datetime.now().astimezone().strftime("%H:%M:%S")
+        self._logs.append(f"{timestamp} {message}")
+
+    def _credentials(self) -> tokens.Credentials:
+        saved = tokens.load_credentials(tokens.credentials_path(APP_NAME))
+        return tokens.Credentials(
+            client_id=os.getenv("SCHWAB_CLIENT_ID") or saved.client_id,
+            client_secret=os.getenv("SCHWAB_CLIENT_SECRET") or saved.client_secret,
+        )
+
+    def _prepare_authentication(self, reason: str) -> bool:
+        with self._lock:
+            if self._auth_context is not None:
+                return True
+            credentials = self._credentials()
+            if not credentials.client_id or not credentials.client_secret:
+                self._auth_reason = (
+                    f"{reason} Configure SCHWAB_CLIENT_ID and SCHWAB_CLIENT_SECRET, then try starting the server again."
+                )
+                self._last_event = self._auth_reason
+                self._append_log(self._auth_reason)
+                return False
+
+            callback_url = self.settings.callback_url
+            validate_callback_url(callback_url)
+            self._auth_context = schwab_auth.get_auth_context(
+                credentials.client_id,
+                callback_url,
+                base_url=self.settings.base_url,
+            )
+            self._auth_url = self._auth_context.authorization_url
+            self._auth_reason = reason
+            self._last_event = reason
+            self._append_log(f"{reason} Schwab authentication required.")
+            return True
+
+    def _validate_token(self) -> bool:
+        credentials = self._credentials()
+        if not credentials.client_id or not credentials.client_secret:
+            self._prepare_authentication("Schwab application credentials are missing.")
+            return False
+
+        token_manager = tokens.Manager(self.settings.token_path)
+        try:
+            client = mcp_auth.easy_client(
+                client_id=credentials.client_id,
+                client_secret=credentials.client_secret,
+                callback_url=self.settings.callback_url,
+                token_manager=token_manager,
+                asyncio=True,
+                interactive=False,
+                enforce_enums=False,
+                max_token_age=mcp_auth.DEFAULT_MAX_TOKEN_AGE_SECONDS,
+                base_url=self.settings.base_url,
+            )
+            if not isinstance(client, AsyncClient):
+                raise TypeError("Schwab authentication did not return an async client")
+            return True
+        except mcp_auth.LoginRequiredError as exc:
+            self._prepare_authentication(str(exc))
+            return False
+        except Exception:
+            logger.exception("Failed to validate Schwab authentication")
+            with self._lock:
+                self._last_event = "Schwab token validation failed; inspect MCP logs."
+                self._append_log(self._last_event)
+            return False
+
+    def start_server(self) -> tuple[bool, str]:
+        """Start the managed MCP HTTP process, or request OAuth when required."""
+        with self._lock:
+            if self._process is not None and self._process.poll() is None:
+                return True, "MCP server is already running."
+            self._restart_after_auth = True
+
+        if not self._validate_token():
+            with self._lock:
+                message = self._auth_reason or self._last_event
+            return False, message
+
+        command = [
+            sys.executable,
+            "-m",
+            "schwab_mcp.cli",
+            "server",
+            "--http",
+            "--host",
+            self.settings.mcp_host,
+            "--port",
+            str(self.settings.mcp_port),
+            "--callback-url",
+            self.settings.callback_url,
+            "--base-url",
+            self.settings.base_url,
+            "--token-path",
+            self.settings.token_path,
+        ]
+        if self.settings.no_technical_tools:
+            command.append("--no-technical-tools")
+        if self.settings.json_output:
+            command.append("--json")
+
+        env = os.environ.copy()
+        env["PYTHONUNBUFFERED"] = "1"
+        env["SCHWAB_CALLBACK_URL"] = self.settings.callback_url
+        try:
+            process = subprocess.Popen(  # noqa: S603 - fixed Python module and controlled arguments
+                command,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                env=env,
+            )
+        except OSError as exc:
+            with self._lock:
+                self._last_event = f"Could not start MCP server: {exc}"
+                self._append_log(self._last_event)
+            return False, self._last_event
+
+        with self._lock:
+            self._process = process
+            self._last_exit_code = None
+            self._restart_after_auth = False
+            self._last_auto_stop_day = None
+            self._last_event = f"MCP server started on {self.settings.mcp_host}:{self.settings.mcp_port}."
+            self._append_log(self._last_event)
+        self._process_output_thread = threading.Thread(
+            target=self._drain_process_output,
+            args=(process,),
+            name="mcp-output",
+            daemon=True,
+        )
+        self._process_output_thread.start()
+        return True, self._last_event
+
+    def stop_server(self, reason: str) -> tuple[bool, str]:
+        """Stop the MCP subprocess."""
+        with self._lock:
+            process = self._process
+            if process is None or process.poll() is not None:
+                return False, "MCP server is not running."
+
+        process.terminate()
+        try:
+            process.wait(timeout=_PROCESS_STOP_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5.0)
+        with self._lock:
+            if self._process is process:
+                self._process = None
+            self._last_exit_code = process.returncode
+            self._last_event = f"MCP server stopped: {reason}."
+            self._append_log(self._last_event)
+        return True, self._last_event
+
+    def complete_auth_callback(self, received_url: str) -> tuple[bool, str]:
+        """Exchange the OAuth callback for a token and optionally restart MCP."""
+        with self._lock:
+            context = self._auth_context
+            restart = self._restart_after_auth
+            credentials = self._credentials()
+        if context is None:
+            return False, "No OAuth request is pending."
+        if not credentials.client_id or not credentials.client_secret:
+            return False, "Schwab application credentials are missing."
+
+        try:
+            schwab_auth.client_from_received_url(
+                credentials.client_id,
+                credentials.client_secret,
+                context,
+                received_url,
+                tokens.Manager(self.settings.token_path).write,
+                asyncio=True,
+                enforce_enums=False,
+                base_url=self.settings.base_url,
+            )
+        except Exception as exc:
+            logger.exception("Schwab OAuth callback exchange failed")
+            with self._lock:
+                self._last_event = f"OAuth callback failed: {exc}"
+                self._append_log(self._last_event)
+            return False, self._last_event
+
+        with self._lock:
+            self._auth_context = None
+            self._auth_url = None
+            self._auth_reason = None
+            self._restart_after_auth = False
+            self._last_event = "Schwab authentication completed and token saved."
+            self._append_log(self._last_event)
+
+        if restart:
+            started, message = self.start_server()
+            if not started:
+                return False, message
+            return True, f"Schwab authentication completed. {message}"
+        return True, self._last_event
+
+    def save_settings(self, payload: dict[str, Any]) -> tuple[bool, str]:
+        """Apply settings submitted by the startup page."""
+        old_callback = self.settings.callback_url
+        with self._lock:
+            if "mcp_host" in payload:
+                host = str(payload["mcp_host"]).strip()
+                if not host:
+                    raise ValueError("MCP host cannot be empty")
+                self.settings.mcp_host = host
+            if "mcp_port" in payload:
+                self.settings.mcp_port = _port(payload["mcp_port"], "MCP port")
+            if "callback_url" in payload:
+                callback_url = str(payload["callback_url"]).strip()
+                validate_callback_url(callback_url)
+                self.settings.callback_url = callback_url
+            if "auto_stop_enabled" in payload:
+                self.settings.auto_stop_enabled = bool(payload["auto_stop_enabled"])
+            if "auto_stop_time" in payload:
+                close_time = str(payload["auto_stop_time"]).strip()
+                parse_close_time(close_time)
+                self.settings.auto_stop_time = close_time
+            if "auto_stop_timezone" in payload:
+                timezone_name = str(payload["auto_stop_timezone"]).strip()
+                ZoneInfo(timezone_name)
+                self.settings.auto_stop_timezone = timezone_name
+            if any(key in payload for key in ("client_id", "client_secret")):
+                client_id = str(payload.get("client_id", "")).strip()
+                client_secret = str(payload.get("client_secret", "")).strip()
+                if bool(client_id) != bool(client_secret):
+                    raise ValueError("client ID and client secret must be provided together")
+                if client_id and client_secret:
+                    tokens.save_credentials(tokens.credentials_path(APP_NAME), client_id, client_secret)
+            self._last_event = "Settings saved. Stop and restart MCP to apply connection changes."
+            self._append_log(self._last_event)
+
+        if self.settings.callback_url != old_callback and self._callback_port_change is not None:
+            self._callback_port_change()
+        return True, self._last_event
+
+    def status(self) -> dict[str, Any]:
+        """Return a JSON-safe snapshot for the startup page."""
+        with self._lock:
+            process = self._process
+            running = process is not None and process.poll() is None
+            if self.settings.auto_stop_enabled:
+                next_close = next_market_close(
+                    datetime.now(UTC),
+                    parse_close_time(self.settings.auto_stop_time),
+                    self.settings.auto_stop_timezone,
+                ).isoformat()
+            else:
+                next_close = None
+            return {
+                "running": running,
+                "pid": process.pid if running and process is not None else None,
+                "mcp_host": self.settings.mcp_host,
+                "mcp_port": self.settings.mcp_port,
+                "callback_url": self.settings.callback_url,
+                "auto_stop_enabled": self.settings.auto_stop_enabled,
+                "auto_stop_time": self.settings.auto_stop_time,
+                "auto_stop_timezone": self.settings.auto_stop_timezone,
+                "next_auto_stop": next_close,
+                "auth_required": self._auth_context is not None,
+                "auth_url": self._auth_url,
+                "auth_reason": self._auth_reason,
+                "callback_error": self._callback_error,
+                "last_event": self._last_event,
+                "last_exit_code": self._last_exit_code,
+                "logs": list(self._logs),
+            }
+
+    def _drain_process_output(self, process: subprocess.Popen[str]) -> None:
+        if process.stdout is None:
+            return
+        for line in process.stdout:
+            message = line.rstrip()
+            if not message:
+                continue
+            with self._lock:
+                self._append_log(message)
+            if _AUTH_LOG_PATTERN.search(message):
+                threading.Thread(
+                    target=self._handle_runtime_auth_problem,
+                    args=(f"Authentication problem detected: {message[:200]}",),
+                    name="runtime-auth-handler",
+                    daemon=True,
+                ).start()
+
+    def _handle_runtime_auth_problem(self, reason: str) -> None:
+        with self._lock:
+            was_running = self._process is not None and self._process.poll() is None
+            self._restart_after_auth = was_running or self._restart_after_auth
+        if was_running:
+            self.stop_server("Schwab authentication is required")
+        self._prepare_authentication(reason)
+
+    def _supervise(self) -> None:
+        while not self._stop_event.is_set():
+            self._supervise_once()
+            self._stop_event.wait(_SUPERVISOR_INTERVAL_SECONDS)
+
+    def _supervise_once(self) -> None:
+        with self._lock:
+            process = self._process
+            if process is not None and process.poll() is not None:
+                self._last_exit_code = process.returncode
+                self._last_event = f"MCP server exited with code {process.returncode}."
+                self._append_log(self._last_event)
+                self._process = None
+                return
+            if process is None:
+                return
+
+            if self.settings.auto_stop_enabled:
+                local_zone = ZoneInfo(self.settings.auto_stop_timezone)
+                local_now = datetime.now(local_zone)
+                close_time = parse_close_time(self.settings.auto_stop_time)
+                close = local_now.replace(
+                    hour=close_time.hour,
+                    minute=close_time.minute,
+                    second=0,
+                    microsecond=0,
+                )
+                today = local_now.date().isoformat()
+                if local_now.weekday() < 5 and local_now >= close and self._last_auto_stop_day != today:
+                    self._last_auto_stop_day = today
+                    threading.Thread(
+                        target=self.stop_server,
+                        args=(
+                            "automatic trading-day close "
+                            f"({self.settings.auto_stop_time} {self.settings.auto_stop_timezone})",
+                        ),
+                        name="auto-stop",
+                        daemon=True,
+                    ).start()
+                    return
+
+            now = time.monotonic()
+            if now - self._last_token_check < _TOKEN_CHECK_INTERVAL_SECONDS:
+                return
+            self._last_token_check = now
+
+        if not self._validate_token():
+            self._handle_runtime_auth_problem(self._auth_reason or "Schwab token refresh is required.")
+
+
+def _port(value: Any, name: str) -> int:
+    try:
+        port = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be an integer") from exc
+    if port < 1 or port > 65535:
+        raise ValueError(f"{name} must be between 1 and 65535")
+    return port
+
+
+def _start_response_status(ok: bool, payload: dict[str, Any]) -> HTTPStatus:
+    if payload.get("auth_url"):
+        return HTTPStatus.ACCEPTED
+    return HTTPStatus.OK if ok else HTTPStatus.CONFLICT
+
+
+def _startup_html() -> str:
+    return """<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schwab MCP Control Panel</title>
+  <style>
+    :root { color-scheme: light dark; font-family: Inter, system-ui, sans-serif; }
+    body { margin: 0 auto; max-width: 1100px; padding: 1.5rem; }
+    .card { border: 1px solid #64748b55; border-radius: 10px; margin-bottom: 1rem; padding: 1rem; }
+    .row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin: .55rem 0; }
+    label { flex: 0 0 220px; font-weight: 650; }
+    input { min-width: 280px; padding: .45rem; }
+    button { cursor: pointer; padding: .55rem .9rem; border-radius: 6px; }
+    #status.running { color: #16a34a; } #status.stopped { color: #dc2626; }
+    #logs { background: #0f172a; color: #dbeafe; min-height: 260px; max-height: 480px;
+            overflow: auto; padding: 1rem; white-space: pre-wrap; border-radius: 8px; }
+    .danger { background: #991b1b; color: white; }
+    .auth { padding: .7rem; background: #fef3c7; color: #451a03; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Schwab MCP Control Panel</h1>
+  <div class="card">
+    <h2 id="status" class="stopped">MCP: STOPPED</h2>
+    <p id="event"></p>
+    <div id="auth" class="auth" hidden>
+      <p id="auth-reason"></p>
+      <a id="auth-link" target="_blank" rel="noopener noreferrer">Open Schwab authentication</a>
+    </div>
+    <button onclick="startServer()">Start MCP server</button>
+    <button class="danger" onclick="stopServer()">Stop MCP server</button>
+  </div>
+  <div class="card">
+    <h2>Configuration</h2>
+    <div class="row"><label for="mcp-host">MCP host</label><input id="mcp-host"></div>
+    <div class="row"><label for="mcp-port">MCP port</label><input id="mcp-port" type="number" min="1" max="65535"></div>
+    <div class="row"><label for="callback-url">OAuth callback URL</label><input id="callback-url"></div>
+    <div class="row"><label for="auto-stop">Auto-stop on weekdays</label><input id="auto-stop" type="checkbox"></div>
+    <div class="row"><label for="close-time">Close time</label><input id="close-time" placeholder="16:00"></div>
+    <div class="row"><label for="timezone">Timezone</label><input id="timezone" placeholder="America/New_York"></div>
+    <div class="row"><label for="client-id">Schwab Client ID</label><input id="client-id" autocomplete="off"></div>
+    <div class="row"><label for="client-secret">Schwab Client Secret</label><input id="client-secret" type="password" autocomplete="new-password"></div>
+    <button onclick="saveSettings()">Save configuration</button>
+  </div>
+  <div class="card">
+    <h2>MCP logs</h2>
+    <pre id="logs"></pre>
+  </div>
+  <script>
+    let openedAuthUrl = null;
+    async function request(url, options = {}) {
+      const response = await fetch(url, options);
+      const payload = await response.json();
+      if (!response.ok) throw new Error(payload.message || payload.error || response.statusText);
+      return payload;
+    }
+    async function refresh() {
+      try {
+        const state = await request('/api/status');
+        const status = document.getElementById('status');
+        status.textContent = `MCP: ${state.running ? 'RUNNING' : 'STOPPED'}${state.pid ? ` (PID ${state.pid})` : ''}`;
+        status.className = state.running ? 'running' : 'stopped';
+        document.getElementById('event').textContent =
+          `${state.last_event} ${state.next_auto_stop ? `Next auto-stop: ${state.next_auto_stop}` : ''}`;
+        document.getElementById('mcp-host').value = state.mcp_host;
+        document.getElementById('mcp-port').value = state.mcp_port;
+        document.getElementById('callback-url').value = state.callback_url;
+        document.getElementById('auto-stop').checked = state.auto_stop_enabled;
+        document.getElementById('close-time').value = state.auto_stop_time;
+        document.getElementById('timezone').value = state.auto_stop_timezone;
+        document.getElementById('logs').textContent = state.logs.join('\\n');
+        document.getElementById('logs').scrollTop = document.getElementById('logs').scrollHeight;
+        const auth = document.getElementById('auth');
+        auth.hidden = !state.auth_required || !state.auth_url;
+        document.getElementById('auth-reason').textContent = state.auth_reason || state.callback_error || '';
+        const link = document.getElementById('auth-link');
+        link.href = state.auth_url || '#';
+        if (state.auth_url && state.auth_url !== openedAuthUrl) {
+          openedAuthUrl = state.auth_url;
+          window.open(state.auth_url, '_blank', 'noopener,noreferrer');
+        }
+      } catch (error) {
+        document.getElementById('event').textContent = `Control panel error: ${error}`;
+      }
+    }
+    async function startServer() {
+      const authWindow = window.open('about:blank', '_blank');
+      try {
+        const state = await request('/api/server/start', {method: 'POST'});
+        if (state.auth_url) {
+          if (authWindow) {
+            authWindow.location.replace(state.auth_url);
+          } else {
+            window.open(state.auth_url, '_blank', 'noopener,noreferrer');
+          }
+        } else {
+          if (authWindow) authWindow.close();
+          if (!state.ok) alert(state.message || 'MCP server could not be started.');
+        }
+      } catch (error) {
+        if (authWindow) authWindow.close();
+        alert(error);
+      }
+      await refresh();
+    }
+    async function stopServer() {
+      try { await request('/api/server/stop', {method: 'POST'}); }
+      catch (error) { alert(error); }
+      await refresh();
+    }
+    async function saveSettings() {
+      const payload = {
+        mcp_host: document.getElementById('mcp-host').value,
+        mcp_port: Number(document.getElementById('mcp-port').value),
+        callback_url: document.getElementById('callback-url').value,
+        auto_stop_enabled: document.getElementById('auto-stop').checked,
+        auto_stop_time: document.getElementById('close-time').value,
+        auto_stop_timezone: document.getElementById('timezone').value
+      };
+      const clientId = document.getElementById('client-id').value;
+      const clientSecret = document.getElementById('client-secret').value;
+      if (clientId || clientSecret) {
+        payload.client_id = clientId;
+        payload.client_secret = clientSecret;
+      }
+      try { await request('/api/settings', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+      }); } catch (error) { alert(error); }
+      await refresh();
+    }
+    setInterval(refresh, 1000);
+    refresh();
+  </script>
+</body>
+</html>"""
+
+
+class CallbackServer:
+    """Separate HTTPS listener for the configured Schwab callback URL."""
+
+    def __init__(self, panel: ControlPanel) -> None:
+        self.panel = panel
+        self.server: ThreadingHTTPServer | None = None
+        self.thread: threading.Thread | None = None
+        self._lock = threading.Lock()
+        panel.set_callback_reconfigure(self.restart)
+
+    def _handler(self) -> type[BaseHTTPRequestHandler]:
+        panel = self.panel
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                callback = urlsplit(panel.settings.callback_url)
+                request = urlsplit(self.path)
+                if request.path != callback.path:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return
+                received_url = urlunsplit(("https", callback.netloc, request.path, request.query, ""))
+                ok, message = panel.complete_auth_callback(received_url)
+                body = (
+                    "<h1>Schwab authentication complete</h1>"
+                    "<p>The token was saved. The startup page will continue the requested action.</p>"
+                    if ok
+                    else f"<h1>Schwab authentication failed</h1><pre>{escape(message)}</pre>"
+                )
+                encoded = body.encode()
+                self.send_response(HTTPStatus.OK if ok else HTTPStatus.BAD_REQUEST)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(encoded)))
+                self.end_headers()
+                self.wfile.write(encoded)
+
+            def log_message(self, _message_format: str, *args: Any) -> None:
+                return
+
+        return Handler
+
+    def start(self) -> None:
+        """Start the HTTPS callback listener."""
+        with self._lock:
+            if self.server is not None:
+                return
+            _, port, _ = validate_callback_url(self.panel.settings.callback_url)
+            token_dir = Path(self.panel.settings.token_path).parent
+            certificate_path = token_dir / "ssl" / "callback-cert.pem"
+            key_path = token_dir / "ssl" / "callback-key.pem"
+            _ensure_ssl_certificate(certificate_path, key_path)
+
+            try:
+                server = ThreadingHTTPServer(("0.0.0.0", port), self._handler())  # noqa: S104
+                context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+                context.load_cert_chain(certificate_path, key_path)
+                server.socket = context.wrap_socket(server.socket, server_side=True)
+            except OSError as exc:
+                message = f"Could not start HTTPS callback listener on port {port}: {exc}"
+                self.panel.set_callback_error(message)
+                return
+
+            self.server = server
+            self.thread = threading.Thread(target=server.serve_forever, name="oauth-callback", daemon=True)
+            self.thread.start()
+            self.panel.set_callback_error(None)
+            self.panel._append_log(f"HTTPS callback listener started on 0.0.0.0:{port}.")  # noqa: SLF001
+
+    def stop(self) -> None:
+        """Stop the HTTPS callback listener."""
+        with self._lock:
+            server = self.server
+            self.server = None
+            if server is not None:
+                server.shutdown()
+                server.server_close()
+        thread = self.thread
+        self.thread = None
+        if thread is not None:
+            thread.join(timeout=2.0)
+
+    def restart(self) -> None:
+        """Restart after the callback URL changes."""
+        self.stop()
+        self.start()
+
+
+def run_control_panel(settings: ControlPanelSettings) -> None:
+    """Serve the startup page and OAuth callback listener until interrupted."""
+    _port(settings.ui_port, "UI port")
+    _port(settings.mcp_port, "MCP port")
+    parse_close_time(settings.auto_stop_time)
+    ZoneInfo(settings.auto_stop_timezone)
+    validate_callback_url(settings.callback_url)
+
+    panel = ControlPanel(settings)
+    callbacks = CallbackServer(panel)
+    callbacks.start()
+
+    class Handler(BaseHTTPRequestHandler):
+        def _json(self, payload: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> None:
+            body = json.dumps(payload).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self) -> None:  # noqa: N802
+            path = urlsplit(self.path).path
+            if path == "/":
+                body = _startup_html().encode()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            if path == "/api/status":
+                self._json(panel.status())
+                return
+            self.send_error(HTTPStatus.NOT_FOUND)
+
+        def do_POST(self) -> None:  # noqa: N802
+            path = urlsplit(self.path).path
+            if path == "/api/server/start":
+                ok, message = panel.start_server()
+                payload = panel.status()
+                payload.update({"ok": ok, "message": message})
+                self._json(payload, _start_response_status(ok, payload))
+                return
+            if path == "/api/server/stop":
+                ok, message = panel.stop_server("manual stop from startup page")
+                payload = panel.status()
+                payload.update({"ok": ok, "message": message})
+                self._json(payload)
+                return
+            if path == "/api/settings":
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    payload = json.loads(self.rfile.read(length) or b"{}")
+                    if not isinstance(payload, dict):
+                        raise ValueError("settings body must be a JSON object")
+                    ok, message = panel.save_settings(payload)
+                    result = panel.status()
+                    result.update({"ok": ok, "message": message})
+                    self._json(result)
+                except (json.JSONDecodeError, OSError, TypeError, ValueError) as exc:
+                    self._json({"ok": False, "message": str(exc)}, HTTPStatus.BAD_REQUEST)
+                return
+            self.send_error(HTTPStatus.NOT_FOUND)
+
+        def log_message(self, _message_format: str, *args: Any) -> None:
+            return
+
+    server = ThreadingHTTPServer((settings.ui_host, settings.ui_port), Handler)
+    try:
+        server.serve_forever()
+    finally:
+        panel.close()
+        callbacks.stop()
+        server.server_close()
+
+
+__all__ = [
+    "ControlPanel",
+    "ControlPanelSettings",
+    "DEFAULT_CALLBACK_URL",
+    "next_market_close",
+    "parse_close_time",
+    "run_control_panel",
+    "validate_callback_url",
+]

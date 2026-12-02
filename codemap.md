@@ -12,8 +12,11 @@ Discord/Signal approval infrastructure for write operations.
 ## System Entry Points
 
 - `src/schwab_mcp/__init__.py`: package `main()` proxy for the console script.
-- `src/schwab_mcp/cli.py`: Click commands for `auth`, `server`, and
-  `save-credentials`.
+- `src/schwab_mcp/cli.py`: Click commands for `auth`, `server`, `control-panel`,
+  and `save-credentials`.
+- `src/schwab_mcp/control_panel.py`: browser startup page, managed MCP child
+  process, captured logs, HTTPS OAuth callback listener, token exchange, and
+  configurable weekday auto-stop scheduler.
 - `src/schwab_mcp/server.py`: `SchwabMCPServer` construction, lifespan wiring,
   tool/resource registration, result transformation, and stdio serving.
 - `src/schwab_mcp/tools/__init__.py`: MCP tool registration aggregator.
@@ -38,6 +41,10 @@ Discord/Signal approval infrastructure for write operations.
 - `AGENTS.md`: repository-specific agent instructions, structure, commands,
   coding style, testing patterns, security notes, and commit format.
 - `README.md`: user-facing setup and usage documentation.
+- `scripts/run-container.sh`: macOS/Linux Docker or Podman launcher with
+  persistent application data and configurable published ports.
+- `scripts/run-container.ps1`: Windows PowerShell equivalent of the container
+  launcher.
 - `pyproject.toml`: package metadata, dependencies, optional technical-analysis
   extras, ruff/pyright/pytest configuration, and console script definition.
 - `uv.lock`: locked dependency graph for `uv` installs.
@@ -61,6 +68,10 @@ Discord/Signal approval infrastructure for write operations.
    parsing. Write tools either require generic approval wrapping or use the
    preview-then-place or preview-then-replace workflow for exact-spec order
    writes.
+6. Container startup uses `schwab-mcp control-panel`: it serves the UI on
+   `:8080`, supervises a streamable-HTTP MCP child on `:8000`, listens for
+   Schwab OAuth callbacks over HTTPS on the configured callback port, surfaces
+   child logs to the UI, and stops the child at the configured weekday close.
 
 ## Integration Points
 
