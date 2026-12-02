@@ -41,6 +41,8 @@ Discord/Signal approval infrastructure for write operations.
 - `AGENTS.md`: repository-specific agent instructions, structure, commands,
   coding style, testing patterns, security notes, and commit format.
 - `README.md`: user-facing setup and usage documentation.
+- `docs/control-panel.md`: fork-specific Docker control-panel, OAuth callback,
+  launcher-script, and troubleshooting documentation.
 - `scripts/run-container.sh`: macOS/Linux Docker or Podman launcher with
   persistent application data and configurable published ports.
 - `scripts/run-container.ps1`: Windows PowerShell equivalent of the container
