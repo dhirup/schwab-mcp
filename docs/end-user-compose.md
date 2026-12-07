@@ -1,0 +1,266 @@
+# Schwab MCP: End-User Docker Compose Guide
+
+Use this guide to run the published Schwab MCP container without cloning or
+building the project source.
+
+You only need these two files:
+
+- [`compose.yaml`](../compose.yaml)
+- [`.env.example`](../.env.example)
+
+The Compose configuration pulls the published images:
+
+- `ghcr.io/dhirup/schwab-mcp:latest`
+- `ghcr.io/openai/tunnel-client:latest` when ChatGPT tunneling is enabled
+
+## Prerequisites
+
+- Docker Desktop, Docker Engine with Docker Compose, or Podman Compose
+- A Schwab developer application key and secret
+- This OAuth callback URL registered exactly in the Schwab developer portal:
+
+```text
+https://127.0.0.1:8443/callback
+```
+
+## 1. Create a folder
+
+Create a folder for the deployment files and persistent application data:
+
+```bash
+mkdir schwab-mcp
+cd schwab-mcp
+```
+
+Download `compose.yaml` and `.env.example` from the repository and place both
+files in this folder.
+
+## 2. Create `.env`
+
+macOS/Linux:
+
+```bash
+cp .env.example .env
+```
+
+Windows PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Edit `.env` and set the Schwab developer credentials:
+
+```env
+SCHWAB_CLIENT_ID=your-client-id
+SCHWAB_CLIENT_SECRET=your-client-secret
+```
+
+Keep `.env` private. It contains credentials and should not be shared or
+committed to version control.
+
+## 3. Start Schwab MCP
+
+Pull the latest image and start the service:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Open:
+
+```text
+http://localhost:8080
+```
+
+The control panel lets you:
+
+- Start or stop the MCP process
+- Complete Schwab authentication
+- Configure the MCP port and OAuth callback
+- View MCP logs
+- Configure automatic stop at market close
+
+After clicking **Start MCP server**, Schwab authentication opens
+automatically if a new or refreshed token is required. Accept the local
+self-signed certificate warning only after confirming the callback address is:
+
+```text
+https://127.0.0.1:8443/callback
+```
+
+The MCP endpoint is:
+
+```text
+http://localhost:8000/mcp
+```
+
+## Persistent files
+
+Compose stores persistent data in:
+
+```text
+./.schwab-mcp-data/
+```
+
+It contains the Schwab token, saved credentials, and OAuth callback
+certificate:
+
+```text
+.schwab-mcp-data/token.yaml
+.schwab-mcp-data/credentials.yaml
+.schwab-mcp-data/ssl/callback-cert.pem
+.schwab-mcp-data/ssl/callback-key.pem
+```
+
+Keep `.schwab-mcp-data` when stopping or updating the container. Delete it only
+if you intentionally want to remove saved authentication data.
+
+## Optional: connect ChatGPT with OpenAI Secure MCP Tunnel
+
+The OpenAI tunnel sidecar is disabled by default.
+
+In OpenAI Platform:
+
+1. Create a tunnel in organization tunnel settings.
+2. Create a runtime API key with Tunnels **Read** and **Use** permissions.
+3. Copy the runtime key and tunnel ID.
+
+Add them to `.env`:
+
+```env
+OPENAI_TUNNEL_API_KEY=...
+OPENAI_TUNNEL_ID=tunnel_...
+```
+
+Start with the optional ChatGPT profile:
+
+```bash
+docker compose --profile chatgpt pull
+docker compose --profile chatgpt up -d
+```
+
+The tunnel forwards requests privately to the MCP container. No public MCP URL
+or inbound internet port is required.
+
+In ChatGPT Plugins:
+
+1. Select **Add custom MCP server**.
+2. Choose **Tunnel**.
+3. Select or enter the same `OPENAI_TUNNEL_ID`.
+4. Create the connection and refresh the available tools.
+
+Tunnel diagnostics are available at:
+
+```text
+http://localhost:8081/ui
+http://localhost:8081/readyz
+```
+
+## Common commands
+
+Check container status:
+
+```bash
+docker compose ps
+```
+
+View Schwab MCP and control-panel logs:
+
+```bash
+docker compose logs -f schwab-mcp
+```
+
+View OpenAI tunnel logs:
+
+```bash
+docker compose logs -f chatgpt-tunnel
+```
+
+Stop services while retaining tokens and credentials:
+
+```bash
+docker compose --profile chatgpt down
+```
+
+Update to the newest images:
+
+```bash
+docker compose --profile chatgpt pull
+docker compose --profile chatgpt up -d
+```
+
+Start only the OpenAI tunnel sidecar:
+
+```bash
+docker compose --profile chatgpt up -d chatgpt-tunnel
+```
+
+Stop only the OpenAI tunnel sidecar:
+
+```bash
+docker compose --profile chatgpt stop chatgpt-tunnel
+```
+
+## Ports
+
+| Port | Purpose |
+|---|---|
+| `8080` | Control panel |
+| `8000` | MCP streamable-HTTP endpoint |
+| `8443` | Schwab OAuth callback |
+| `8081` | Optional OpenAI tunnel-client admin UI |
+
+Ports can be changed in `.env`. If `SCHWAB_MCP_CALLBACK_PORT` changes, update
+`SCHWAB_CALLBACK_URL` and the callback URL registered in the Schwab developer
+portal to the exact same value.
+
+## Troubleshooting
+
+### Schwab login does not open
+
+- Allow popups for `http://localhost:8080`.
+- Confirm Client ID and Client Secret are present in `.env` or saved from the
+  control panel.
+- Confirm the callback is registered as
+  `https://127.0.0.1:8443/callback`.
+- Check:
+
+```bash
+docker compose logs -f schwab-mcp
+```
+
+### A port is already in use
+
+Change the host port in `.env`. For example:
+
+```env
+SCHWAB_MCP_UI_PORT=9080
+```
+
+Then restart:
+
+```bash
+docker compose up -d
+```
+
+### ChatGPT cannot find or use the tunnel
+
+- Confirm `OPENAI_TUNNEL_ID` matches the ChatGPT connector configuration.
+- Confirm the runtime key has Tunnels **Read** and **Use** permissions.
+- Confirm the tunnel is associated with the target ChatGPT workspace.
+- Check `http://localhost:8081/readyz`.
+- Inspect tunnel logs:
+
+```bash
+docker compose logs -f chatgpt-tunnel
+```
+
+## Security
+
+- Keep `.env` and `.schwab-mcp-data` private.
+- Do not commit them to Git or share them with support.
+- Keep Discord or Signal trading approvals enabled for write operations.
+- Never enable `--jesus-take-the-wheel` when the MCP server can be reached by
+  ChatGPT or another remote client.

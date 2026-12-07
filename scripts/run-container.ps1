@@ -1,6 +1,5 @@
 [CmdletBinding()]
 param(
-    [switch]$Build,
     [string]$Image = $env:SCHWAB_MCP_IMAGE,
     [string]$ContainerName = $env:SCHWAB_MCP_CONTAINER_NAME
 )
@@ -8,7 +7,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 if ([string]::IsNullOrWhiteSpace($Image)) {
-    $Image = "schwab-mcp:local"
+    $Image = "ghcr.io/dhirup/schwab-mcp:latest"
 }
 if ([string]::IsNullOrWhiteSpace($ContainerName)) {
     $ContainerName = "schwab-mcp-control-panel"
@@ -39,13 +38,6 @@ if ($env:SCHWAB_MCP_DATA_DIR) {
     $dataDir = Join-Path $HOME ".local/share/schwab-mcp"
 }
 
-if ($Build -or $env:SCHWAB_MCP_BUILD -eq "1") {
-    & $runtime build -f Containerfile -t $Image .
-    if ($LASTEXITCODE -ne 0) {
-        throw "Container image build failed."
-    }
-}
-
 $containerExists = $false
 try {
     & $runtime container inspect $ContainerName *> $null
@@ -59,6 +51,11 @@ if ($containerExists) {
 
 New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 $dataDir = (Resolve-Path $dataDir).Path
+
+& $runtime pull $Image
+if ($LASTEXITCODE -ne 0) {
+    throw "Could not pull container image '$Image'."
+}
 
 $runArgs = @(
     "run", "--rm", "-it",

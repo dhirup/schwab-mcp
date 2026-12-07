@@ -2,19 +2,13 @@
 
 set -euo pipefail
 
-IMAGE="${SCHWAB_MCP_IMAGE:-schwab-mcp:local}"
+IMAGE="${SCHWAB_MCP_IMAGE:-ghcr.io/dhirup/schwab-mcp:latest}"
 CONTAINER_NAME="${SCHWAB_MCP_CONTAINER_NAME:-schwab-mcp-control-panel}"
 UI_PORT="${SCHWAB_MCP_UI_PORT:-8080}"
 MCP_PORT="${SCHWAB_MCP_SERVER_PORT:-8000}"
 CALLBACK_PORT="${SCHWAB_MCP_CALLBACK_PORT:-8443}"
 CALLBACK_URL="${SCHWAB_CALLBACK_URL:-https://127.0.0.1:${CALLBACK_PORT}/callback}"
 DATA_DIR="${SCHWAB_MCP_DATA_DIR:-$HOME/Library/Application Support/schwab-mcp}"
-BUILD_IMAGE=0
-
-if [[ "${1:-}" == "--build" ]]; then
-    BUILD_IMAGE=1
-    shift
-fi
 
 if command -v docker >/dev/null 2>&1; then
     runtime=docker
@@ -25,14 +19,6 @@ else
     exit 1
 fi
 
-if [[ "${SCHWAB_MCP_BUILD:-0}" == "1" ]]; then
-    BUILD_IMAGE=1
-fi
-
-if [[ "$BUILD_IMAGE" == "1" ]]; then
-    "$runtime" build -f Containerfile -t "$IMAGE" .
-fi
-
 if $runtime container inspect "$CONTAINER_NAME" >/dev/null 2>&1; then
     echo "Container '$CONTAINER_NAME' already exists. Stop it first with: $runtime stop $CONTAINER_NAME" >&2
     exit 1
@@ -40,6 +26,8 @@ fi
 
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR"
+
+"$runtime" pull "$IMAGE"
 
 run_args=(
     run --rm -it

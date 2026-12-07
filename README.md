@@ -94,7 +94,9 @@ gateway or remote connector (MCP endpoint is `/mcp` on the bound host:port).
 ## Container Control Panel
 
 The fork's browser-based container control panel has separate documentation:
-[Container Control Panel](docs/control-panel.md).
+[Container Control Panel](docs/control-panel.md). End users who only need the
+Docker Compose files should use the
+[End-User Docker Compose Guide](docs/end-user-compose.md).
 
 ## Configuration
 

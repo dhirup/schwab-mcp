@@ -47,6 +47,7 @@ info/
 
 # Environment files
 .env
+.schwab-mcp-data/
 
 # Python
 __pycache__/

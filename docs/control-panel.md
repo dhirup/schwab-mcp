@@ -28,18 +28,18 @@ export SCHWAB_CLIENT_ID="..."
 export SCHWAB_CLIENT_SECRET="..."
 ```
 
-On macOS, build and run:
+On macOS, run the published image:
 
 ```bash
-./scripts/run-container.sh --build
+./scripts/run-container.sh
 ```
 
-On Windows PowerShell, build and run:
+On Windows PowerShell, run the published image:
 
 ```powershell
 $env:SCHWAB_CLIENT_ID = "..."
 $env:SCHWAB_CLIENT_SECRET = "..."
-.\scripts\run-container.ps1 -Build
+.\scripts\run-container.ps1
 ```
 
 Then open:
@@ -48,10 +48,73 @@ Then open:
 http://localhost:8080
 ```
 
-After the first build, omit `--build` or `-Build`.
+The launch scripts always use `ghcr.io/dhirup/schwab-mcp:latest` by default.
+Developers can set `SCHWAB_MCP_IMAGE` to test a different already-built image.
+The scripts pull the selected pre-built image before every run and never build
+images from source.
 
-Set `SCHWAB_MCP_IMAGE` to run a published image instead of building
-`schwab-mcp:local`.
+## Docker Compose
+
+Docker Compose keeps the control panel in the normal service and makes the
+ChatGPT tunnel an optional sidecar:
+
+```bash
+cp .env.example .env
+docker compose pull
+docker compose up -d
+```
+
+Open `http://localhost:8080`. The startup page continues to control the managed
+MCP process, OAuth flow, and logs.
+
+To add an OpenAI Secure MCP Tunnel for ChatGPT:
+
+1. Create a tunnel in [OpenAI Platform tunnel settings](https://platform.openai.com/settings/organization/tunnels).
+2. Create a runtime API key with Tunnels **Read** and **Use** permissions.
+3. Set `OPENAI_TUNNEL_API_KEY` and `OPENAI_TUNNEL_ID` in `.env`.
+4. Start Compose with the optional `chatgpt` profile:
+
+```bash
+docker compose --profile chatgpt up -d
+```
+
+The tunnel sidecar forwards OpenAI tunnel requests to the private Compose
+endpoint `http://schwab-mcp:8000/mcp`. No public hostname or inbound tunnel
+port is required. In ChatGPT Plugins, choose **Tunnel** and select or enter the
+same `OPENAI_TUNNEL_ID`.
+
+The tunnel client exposes its local admin UI and health endpoints at:
+
+```text
+http://localhost:8081/ui
+http://localhost:8081/readyz
+```
+
+The tunnel is not part of the default `docker compose up` command. Start or
+stop it independently:
+
+```bash
+docker compose --profile chatgpt up -d chatgpt-tunnel
+docker compose --profile chatgpt stop chatgpt-tunnel
+```
+
+View tunnel output:
+
+```bash
+docker compose logs -f chatgpt-tunnel
+```
+
+The startup page remains responsible for starting and stopping MCP. It does not
+start or stop Docker containers, because doing so would require exposing the
+host Docker socket to the application container.
+
+The OpenAI sidecar requires outbound HTTPS to `api.openai.com:443` and
+private Compose-network access to `schwab-mcp:8000`; it does not publish the
+MCP server through a public URL.
+
+Secure MCP Tunnel keeps the MCP server private and creates outbound-only HTTPS
+connections to OpenAI. Keep trading approvals enabled and never expose the
+dangerous `--jesus-take-the-wheel` mode through ChatGPT.
 
 ## Startup page workflow
 
@@ -84,7 +147,7 @@ Environment variables:
 
 | Variable | Description | Default |
 |---|---|---|
-| `SCHWAB_MCP_IMAGE` | Container image used by launcher scripts | `schwab-mcp:local` |
+| `SCHWAB_MCP_IMAGE` | Container image used by launcher scripts | `ghcr.io/dhirup/schwab-mcp:latest` |
 | `SCHWAB_MCP_CONTAINER_NAME` | Container name | `schwab-mcp-control-panel` |
 | `SCHWAB_MCP_UI_PORT` | Host port published for the UI | `8080` |
 | `SCHWAB_MCP_SERVER_PORT` | Host port published for MCP | `8000` |
@@ -96,6 +159,10 @@ Environment variables:
 | `SCHWAB_MCP_AUTO_STOP_TIME` | Auto-stop time | `16:00` |
 | `SCHWAB_MCP_AUTO_STOP_TIMEZONE` | IANA timezone | `America/New_York` |
 | `SCHWAB_MCP_DATA_DIR` | Persistent host data directory | Platform default |
+| `OPENAI_TUNNEL_API_KEY` | Runtime key for Secure MCP Tunnel | None |
+| `OPENAI_TUNNEL_ID` | OpenAI tunnel identifier | None |
+| `OPENAI_TUNNEL_CLIENT_IMAGE` | Tunnel-client container image | `ghcr.io/openai/tunnel-client:latest` |
+| `OPENAI_TUNNEL_ADMIN_PORT` | Local tunnel-client admin/health port | `8081` |
 
 The container command overrides the UI and MCP bind hosts to `0.0.0.0` because
 both services must be reachable through published container ports.
