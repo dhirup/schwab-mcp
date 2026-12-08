@@ -144,6 +144,15 @@ docker compose --profile chatgpt up -d
 The tunnel forwards requests privately to the MCP container. No public MCP URL
 or inbound internet port is required.
 
+After Compose starts, use the control panel to click **Start MCP server**. The
+tunnel sidecar waits for MCP to begin listening on port `8000` before starting
+OpenAI discovery and polling. If ChatGPT was already connected and MCP was
+fully restarted, restart the sidecar:
+
+```bash
+docker compose --profile chatgpt restart chatgpt-tunnel
+```
+
 In ChatGPT Plugins:
 
 1. Select **Add custom MCP server**.

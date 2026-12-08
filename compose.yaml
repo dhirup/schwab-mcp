@@ -30,6 +30,16 @@ services:
     image: ${OPENAI_TUNNEL_CLIENT_IMAGE:-ghcr.io/openai/tunnel-client:latest}
     profiles:
       - chatgpt
+    entrypoint:
+      - /bin/sh
+      - -c
+    command:
+      - |
+        until nc -z schwab-mcp 8000; do
+          echo "Waiting for Schwab MCP to start on port 8000..."
+          sleep 2
+        done
+        exec /usr/bin/tunnel-client run
     environment:
       CONTROL_PLANE_API_KEY: ${OPENAI_TUNNEL_API_KEY:-}
       CONTROL_PLANE_TUNNEL_ID: ${OPENAI_TUNNEL_ID:-}

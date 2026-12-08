@@ -83,6 +83,15 @@ endpoint `http://schwab-mcp:8000/mcp`. No public hostname or inbound tunnel
 port is required. In ChatGPT Plugins, choose **Tunnel** and select or enter the
 same `OPENAI_TUNNEL_ID`.
 
+The sidecar waits for the control panel to start the MCP child on port `8000`
+before launching `tunnel-client`. This avoids an initial connection-refused
+race during Compose startup. After changing or stopping MCP, keep the sidecar
+running; if OpenAI connectivity needs to be reset, restart only that service:
+
+```bash
+docker compose --profile chatgpt restart chatgpt-tunnel
+```
+
 The tunnel client exposes its local admin UI and health endpoints at:
 
 ```text
