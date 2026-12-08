@@ -21,7 +21,7 @@ $runtime = if (Get-Command docker -ErrorAction SilentlyContinue) {
     throw "Docker or Podman is required."
 }
 
-$uiPort = if ($env:SCHWAB_MCP_UI_PORT) { $env:SCHWAB_MCP_UI_PORT } else { "8080" }
+$uiPort = if ($env:SCHWAB_MCP_UI_PORT) { $env:SCHWAB_MCP_UI_PORT } else { "8888" }
 $mcpPort = if ($env:SCHWAB_MCP_SERVER_PORT) { $env:SCHWAB_MCP_SERVER_PORT } else { "8000" }
 $callbackPort = if ($env:SCHWAB_MCP_CALLBACK_PORT) { $env:SCHWAB_MCP_CALLBACK_PORT } else { "8443" }
 $callbackUrl = if ($env:SCHWAB_CALLBACK_URL) {
@@ -60,7 +60,7 @@ if ($LASTEXITCODE -ne 0) {
 $runArgs = @(
     "run", "--rm", "-it",
     "--name", $ContainerName,
-    "-p", "${uiPort}:8080",
+    "-p", "${uiPort}:8888",
     "-p", "${mcpPort}:8000",
     "-p", "${callbackPort}:8443",
     "-e", "SCHWAB_CALLBACK_URL=$callbackUrl",

@@ -71,7 +71,7 @@ docker compose up -d
 Open:
 
 ```text
-http://localhost:8080
+http://localhost:8888
 ```
 
 The control panel lets you:
@@ -207,7 +207,7 @@ docker compose --profile chatgpt stop chatgpt-tunnel
 
 | Port | Purpose |
 |---|---|
-| `8080` | Control panel |
+| `8888` | Control panel |
 | `8000` | MCP streamable-HTTP endpoint |
 | `8443` | Schwab OAuth callback |
 | `8081` | Optional OpenAI tunnel-client admin UI |
@@ -220,7 +220,7 @@ portal to the exact same value.
 
 ### Schwab login does not open
 
-- Allow popups for `http://localhost:8080`.
+- Allow popups for `http://localhost:8888`.
 - Confirm Client ID and Client Secret are present in `.env` or saved from the
   control panel.
 - Confirm the callback is registered as

@@ -45,7 +45,7 @@ $env:SCHWAB_CLIENT_SECRET = "..."
 Then open:
 
 ```text
-http://localhost:8080
+http://localhost:8888
 ```
 
 The launch scripts always use `ghcr.io/dhirup/schwab-mcp:latest` by default.
@@ -64,7 +64,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Open `http://localhost:8080`. The startup page continues to control the managed
+Open `http://localhost:8888`. The startup page continues to control the managed
 MCP process, OAuth flow, and logs.
 
 To add an OpenAI Secure MCP Tunnel for ChatGPT:
@@ -118,7 +118,7 @@ dangerous `--jesus-take-the-wheel` mode through ChatGPT.
 
 ## Startup page workflow
 
-1. Open `http://localhost:8080`.
+1. Open `http://localhost:8888`.
 2. Enter and save the Schwab client credentials if they were not supplied as
    environment variables.
 3. Confirm the OAuth callback URL and MCP port.
@@ -134,7 +134,7 @@ dangerous `--jesus-take-the-wheel` mode through ChatGPT.
 
 | Port | Purpose |
 |---|---|
-| `8080` | Startup page and control API |
+| `8888` | Startup page and control API |
 | `8000` | Managed streamable-HTTP MCP endpoint (`/mcp`) |
 | `8443` | Schwab HTTPS OAuth callback |
 
@@ -149,7 +149,7 @@ Environment variables:
 |---|---|---|
 | `SCHWAB_MCP_IMAGE` | Container image used by launcher scripts | `ghcr.io/dhirup/schwab-mcp:latest` |
 | `SCHWAB_MCP_CONTAINER_NAME` | Container name | `schwab-mcp-control-panel` |
-| `SCHWAB_MCP_UI_PORT` | Host port published for the UI | `8080` |
+| `SCHWAB_MCP_UI_PORT` | Host port published for the UI | `8888` |
 | `SCHWAB_MCP_SERVER_PORT` | Host port published for MCP | `8000` |
 | `SCHWAB_MCP_CALLBACK_PORT` | Host port published for OAuth callback | `8443` |
 | `SCHWAB_MCP_UI_HOST` | Control-panel bind host | `127.0.0.1` |
@@ -171,7 +171,7 @@ both services must be reachable through published container ports.
 
 ```bash
 docker run --rm -it \
-  -p 8080:8080 \
+  -p 8888:8888 \
   -p 8000:8000 \
   -p 8443:8443 \
   -e SCHWAB_CLIENT_ID="..." \
@@ -187,7 +187,7 @@ If clicking **Start MCP server** shows that token age exceeds the allowed
 maximum:
 
 1. Confirm Client ID and Client Secret are saved.
-2. Allow popups for `http://localhost:8080`.
+2. Allow popups for `http://localhost:8888`.
 3. Confirm `https://127.0.0.1:8443/callback` is configured in the Schwab
    developer application.
 4. Ensure port `8443` is not used by another process.

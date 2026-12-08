@@ -54,7 +54,7 @@ class ControlPanelSettings:
     """Configuration for the browser UI, MCP process, and OAuth callback."""
 
     ui_host: str = "127.0.0.1"
-    ui_port: int = 8080
+    ui_port: int = 8888
     mcp_host: str = "127.0.0.1"
     mcp_port: int = 8000
     callback_url: str = DEFAULT_CALLBACK_URL

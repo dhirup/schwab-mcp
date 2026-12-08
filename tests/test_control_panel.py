@@ -19,6 +19,10 @@ def panel(tmp_path: Path):
     instance.close()
 
 
+def test_control_panel_default_ui_port():
+    assert control.ControlPanelSettings().ui_port == 8888
+
+
 def test_parse_close_time_accepts_valid_time():
     parsed = control.parse_close_time("16:05")
 

@@ -544,7 +544,7 @@ def save_credentials(client_id: str, client_secret: str) -> None:
 @click.option(
     "--ui-port",
     type=click.IntRange(1, 65535),
-    default=8080,
+    default=8888,
     envvar="SCHWAB_MCP_UI_PORT",
     show_default=True,
     help="Port for the startup page.",

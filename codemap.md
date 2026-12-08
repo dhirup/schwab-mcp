@@ -77,7 +77,7 @@ Discord/Signal approval infrastructure for write operations.
    preview-then-place or preview-then-replace workflow for exact-spec order
    writes.
 6. Container startup uses `schwab-mcp control-panel`: it serves the UI on
-   `:8080`, supervises a streamable-HTTP MCP child on `:8000`, listens for
+   `:8888`, supervises a streamable-HTTP MCP child on `:8000`, listens for
    Schwab OAuth callbacks over HTTPS on the configured callback port, surfaces
    child logs to the UI, and stops the child at the configured weekday close.
 
