@@ -32,9 +32,9 @@ chmod 700 "$DATA_DIR"
 run_args=(
     run --rm -it
     --name "$CONTAINER_NAME"
-    -p "${UI_PORT}:8888"
-    -p "${MCP_PORT}:8000"
-    -p "${CALLBACK_PORT}:8443"
+    -p "127.0.0.1:${UI_PORT}:8888"
+    -p "127.0.0.1:${MCP_PORT}:8000"
+    -p "127.0.0.1:${CALLBACK_PORT}:8443"
     -e "SCHWAB_CALLBACK_URL=${CALLBACK_URL}"
     -v "${DATA_DIR}:/root/.local/share/schwab-mcp"
 )

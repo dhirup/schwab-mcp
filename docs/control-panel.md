@@ -174,15 +174,17 @@ Environment variables:
 | `OPENAI_TUNNEL_ADMIN_PORT` | Local tunnel-client admin/health port | `8081` |
 
 The container command overrides the UI and MCP bind hosts to `0.0.0.0` because
-both services must be reachable through published container ports.
+services must be reachable from other Compose containers. Host port mappings
+are bound to `127.0.0.1`, so the control panel, MCP endpoint, OAuth callback,
+and tunnel admin UI are not exposed on the host's LAN or public interfaces.
 
 ## Manual container command
 
 ```bash
 docker run --rm -it \
-  -p 8888:8888 \
-  -p 8000:8000 \
-  -p 8443:8443 \
+  -p 127.0.0.1:8888:8888 \
+  -p 127.0.0.1:8000:8000 \
+  -p 127.0.0.1:8443:8443 \
   -e SCHWAB_CLIENT_ID="..." \
   -e SCHWAB_CLIENT_SECRET="..." \
   -e SCHWAB_CALLBACK_URL="https://127.0.0.1:8443/callback" \

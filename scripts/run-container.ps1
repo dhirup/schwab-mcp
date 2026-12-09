@@ -60,9 +60,9 @@ if ($LASTEXITCODE -ne 0) {
 $runArgs = @(
     "run", "--rm", "-it",
     "--name", $ContainerName,
-    "-p", "${uiPort}:8888",
-    "-p", "${mcpPort}:8000",
-    "-p", "${callbackPort}:8443",
+    "-p", "127.0.0.1:${uiPort}:8888",
+    "-p", "127.0.0.1:${mcpPort}:8000",
+    "-p", "127.0.0.1:${callbackPort}:8443",
     "-e", "SCHWAB_CALLBACK_URL=$callbackUrl",
     "-v", "${dataDir}:/root/.local/share/schwab-mcp"
 )

@@ -221,6 +221,11 @@ docker compose --profile chatgpt stop chatgpt-tunnel
 | `8443` | Schwab OAuth callback |
 | `8081` | Optional OpenAI tunnel-client admin UI |
 
+All published ports are bound to host loopback (`127.0.0.1`) by default. The
+MCP service still listens on `0.0.0.0` inside the private Compose network so
+the OpenAI tunnel sidecar can reach it, but it is not exposed on the host's
+LAN/public network interfaces.
+
 Ports can be changed in `.env`. If `SCHWAB_MCP_CALLBACK_PORT` changes, update
 `SCHWAB_CALLBACK_URL` and the callback URL registered in the Schwab developer
 portal to the exact same value.
