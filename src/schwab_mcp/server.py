@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import sys
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 
 import mcp.types as types
+from mcp.server.auth.provider import AccessToken
+from mcp.server.auth.settings import AuthSettings
 from mcp.server.mcpserver import MCPServer
+from pydantic import AnyHttpUrl
 from schwab.client import AsyncClient
 
 from schwab_mcp.approvals import ApprovalManager
@@ -20,6 +24,26 @@ from schwab_mcp.tools._registration import verify_closed_arguments
 from schwab_mcp.tools.normalize import strip_noise
 
 logger = logging.getLogger(__name__)
+
+
+class StaticBearerTokenVerifier:
+    """Verify one configured bearer token using constant-time comparison."""
+
+    def __init__(self, token: str) -> None:
+        if len(token) < 32:
+            raise ValueError("SCHWAB_MCP_AUTH_TOKEN must be at least 32 characters")
+        self._token = token
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        """Return access metadata only when *token* matches exactly."""
+        if not secrets.compare_digest(token, self._token):
+            return None
+        return AccessToken(
+            token=token,
+            client_id="schwab-mcp-static-client",
+            scopes=["mcp:access"],
+            subject="configured-client",
+        )
 
 
 def _client_lifespan(
@@ -59,6 +83,7 @@ class SchwabMCPServer:
         allow_write: bool,
         enable_technical_tools: bool = True,
         use_json: bool = False,
+        bearer_auth_token: str | None = None,
     ) -> None:
         if not use_json:
             try:
@@ -83,9 +108,22 @@ class SchwabMCPServer:
 
             result_transform = _json_strip_transform
 
+        token_verifier = StaticBearerTokenVerifier(bearer_auth_token) if bearer_auth_token else None
+        auth_settings = (
+            AuthSettings(
+                issuer_url=AnyHttpUrl("https://localhost"),
+                resource_server_url=None,
+                required_scopes=["mcp:access"],
+                validate_token_resource=False,
+            )
+            if token_verifier
+            else None
+        )
         self._server = MCPServer(
             name=name,
             lifespan=_client_lifespan(client, approval_manager),
+            token_verifier=token_verifier,
+            auth=auth_settings,
         )
         register_tools(
             self._server,

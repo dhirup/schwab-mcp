@@ -73,6 +73,9 @@ if ($env:SCHWAB_CLIENT_ID) {
 if ($env:SCHWAB_CLIENT_SECRET) {
     $runArgs += @("-e", "SCHWAB_CLIENT_SECRET=$env:SCHWAB_CLIENT_SECRET")
 }
+if ($env:SCHWAB_MCP_AUTH_TOKEN) {
+    $runArgs += @("-e", "SCHWAB_MCP_AUTH_TOKEN=$env:SCHWAB_MCP_AUTH_TOKEN")
+}
 if ($env:SCHWAB_MCP_AUTO_STOP_TIME) {
     $runArgs += @("-e", "SCHWAB_MCP_AUTO_STOP_TIME=$env:SCHWAB_MCP_AUTO_STOP_TIME")
 }

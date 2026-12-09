@@ -119,6 +119,7 @@ def cli_server_capture(monkeypatch) -> dict[str, Any]:
             allow_write: bool,
             enable_technical_tools: bool = True,
             use_json: bool = False,
+            bearer_auth_token: str | None = None,
         ) -> None:
             """Record the server constructor arguments."""
             captured["server_name"] = name
@@ -127,6 +128,7 @@ def cli_server_capture(monkeypatch) -> dict[str, Any]:
             captured["allow_write"] = allow_write
             captured["enable_technical_tools"] = enable_technical_tools
             captured["use_json"] = use_json
+            captured["bearer_auth_token"] = bearer_auth_token
 
         async def run(self) -> None:
             """Record that the server run method was invoked."""

@@ -502,6 +502,7 @@ def server(
             allow_write=allow_write,
             enable_technical_tools=not no_technical_tools,
             use_json=json_output,
+            bearer_auth_token=os.getenv("SCHWAB_MCP_AUTH_TOKEN") or None,
         )
         transport = "streamable-http" if use_http else "stdio"
         anyio.run(server.run, transport, host, port, backend="asyncio")

@@ -7,10 +7,11 @@ from typing import Any, cast
 
 import pytest
 from schwab.client import AsyncClient
+from starlette.testclient import TestClient
 
 from schwab_mcp.approvals import ApprovalDecision, ApprovalManager, ApprovalRequest
 from schwab_mcp.context import SchwabServerContext
-from schwab_mcp.server import SchwabMCPServer, send_error_response
+from schwab_mcp.server import SchwabMCPServer, StaticBearerTokenVerifier, send_error_response
 
 
 class DummyApprovalManager(ApprovalManager):
@@ -36,6 +37,63 @@ class DummyAsyncClient:
     async def close_async_session(self) -> None:
         self.calls += 1
         self.closed = True
+
+
+def test_static_bearer_token_verifier_requires_exact_token() -> None:
+    token = "a" * 32
+    verifier = StaticBearerTokenVerifier(token)
+
+    accepted = asyncio.run(verifier.verify_token(token))
+    rejected = asyncio.run(verifier.verify_token("b" * 32))
+
+    assert accepted is not None
+    assert accepted.scopes == ["mcp:access"]
+    assert rejected is None
+
+
+def test_static_bearer_token_verifier_rejects_weak_token() -> None:
+    with pytest.raises(ValueError, match="at least 32 characters"):
+        StaticBearerTokenVerifier("too-short")
+
+
+def test_server_configures_bearer_auth_when_token_is_present() -> None:
+    server = SchwabMCPServer(
+        "schwab-mcp",
+        cast(AsyncClient, DummyAsyncClient()),
+        approval_manager=DummyApprovalManager(),
+        allow_write=False,
+        bearer_auth_token="a" * 32,
+    )
+
+    assert server._server.settings.auth is not None
+    assert server._server._token_verifier is not None
+
+
+def test_streamable_http_requires_bearer_token() -> None:
+    server = SchwabMCPServer(
+        "schwab-mcp",
+        cast(AsyncClient, DummyAsyncClient()),
+        approval_manager=DummyApprovalManager(),
+        allow_write=False,
+        bearer_auth_token="a" * 32,
+    )
+    app = server._server.streamable_http_app(host="127.0.0.1")
+
+    with TestClient(app) as client:
+        missing = client.post("/mcp", json={})
+        wrong = client.post("/mcp", headers={"Authorization": "Bearer wrong"}, json={})
+        accepted = client.post(
+            "/mcp",
+            headers={
+                "Authorization": f"Bearer {'a' * 32}",
+                "Accept": "application/json, text/event-stream",
+            },
+            json={},
+        )
+
+    assert missing.status_code == 401
+    assert wrong.status_code == 401
+    assert accepted.status_code != 401
 
 
 def test_server_configures_client_lifespan() -> None:

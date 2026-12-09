@@ -138,6 +138,20 @@ def test_server_json_flag_enables_json_output(cli_server_capture, cli_runner):
     assert captured["use_json"] is True
 
 
+def test_server_passes_bearer_auth_token_from_environment(monkeypatch, cli_server_capture, cli_runner):
+    token = "a" * 32
+    monkeypatch.setenv("SCHWAB_MCP_AUTH_TOKEN", token)
+
+    result = cli_runner.invoke(
+        cli.cli,
+        ["server", "--client-id", "client", "--client-secret", "secret"],
+        catch_exceptions=False,
+    )
+
+    assert result.exit_code == 0
+    assert cli_server_capture["bearer_auth_token"] == token
+
+
 # ---------------------------------------------------------------------------
 # Missing-credentials path for the server command
 # ---------------------------------------------------------------------------
@@ -593,6 +607,7 @@ def isolated_server_cli_environment(monkeypatch, tmp_path: Path) -> Path:
         "SCHWAB_MCP_SIGNAL_APPROVERS",
         "SCHWAB_MCP_SIGNAL_TIMEOUT",
         "SCHWAB_MCP_SIGNAL_ACCOUNT_NAMES",
+        "SCHWAB_MCP_AUTH_TOKEN",
         "MCP_HOST",
         "MCP_PORT",
     ):
@@ -628,6 +643,7 @@ def sociable_cli_server(monkeypatch) -> dict[str, Any]:
         allow_write: bool,
         enable_technical_tools: bool = True,
         use_json: bool = False,
+        bearer_auth_token: str | None = None,
     ) -> SchwabMCPServer:
         server = real_server_type(
             name,
@@ -636,6 +652,7 @@ def sociable_cli_server(monkeypatch) -> dict[str, Any]:
             allow_write=allow_write,
             enable_technical_tools=enable_technical_tools,
             use_json=use_json,
+            bearer_auth_token=bearer_auth_token,
         )
         captured["server"] = server
         captured["approval_manager"] = approval_manager

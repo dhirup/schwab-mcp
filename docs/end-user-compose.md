@@ -56,6 +56,19 @@ SCHWAB_CLIENT_ID=your-client-id
 SCHWAB_CLIENT_SECRET=your-client-secret
 ```
 
+If the MCP endpoint will be exposed through the Claude or OpenAI tunnel,
+generate and set a strong bearer token:
+
+```bash
+openssl rand -hex 32
+```
+
+```env
+SCHWAB_MCP_AUTH_TOKEN=generated-64-character-value
+```
+
+The server refuses configured bearer tokens shorter than 32 characters.
+
 Keep `.env` private. It contains credentials and should not be shared or
 committed to version control.
 
@@ -160,6 +173,54 @@ In ChatGPT Plugins:
 3. Select or enter the same `OPENAI_TUNNEL_ID`.
 4. Create the connection and refresh the available tools.
 
+## Optional: connect Claude Desktop and iPhone through ngrok
+
+The `claude` Compose profile publishes no MCP port publicly by itself. It runs
+ngrok, which provides a free account-assigned HTTPS domain for a personal
+Claude connector.
+
+1. Create a free ngrok account.
+2. Copy the ngrok auth token.
+3. Add it to `.env`:
+
+```env
+NGROK_AUTHTOKEN=...
+SCHWAB_MCP_AUTH_TOKEN=generated-strong-token
+```
+
+4. Start MCP and the tunnel:
+
+```bash
+docker compose --profile claude up -d
+```
+
+The `claude-tunnel` service exits rather than publishing the endpoint when
+`SCHWAB_MCP_AUTH_TOKEN` is empty.
+
+5. Open the ngrok admin UI:
+
+```text
+http://localhost:4040
+```
+
+6. Copy the public HTTPS URL and append `/mcp`:
+
+```text
+https://your-assigned-name.ngrok-free.app/mcp
+```
+
+7. In Claude, open **Settings → Connectors**, choose **Add custom connector**,
+   and add that URL.
+8. Select **API key** as the sign-in method, use `Authorization: Bearer`, and
+   enter the value of `SCHWAB_MCP_AUTH_TOKEN`.
+
+Claude connects to the remote endpoint from Anthropic's cloud, so the connector
+is available to the same Claude account on supported desktop and mobile apps.
+Claude Free currently permits one custom remote connector.
+
+ngrok's free account-assigned development domain remains stable across agent
+restarts. Do not share it publicly and keep the bearer token private.
+
 Tunnel diagnostics are available at:
 
 ```text
@@ -187,6 +248,12 @@ View OpenAI tunnel logs:
 docker compose logs -f chatgpt-tunnel
 ```
 
+View ngrok logs:
+
+```bash
+docker compose logs -f claude-tunnel
+```
+
 Stop services while retaining tokens and credentials:
 
 ```bash
@@ -212,6 +279,13 @@ Stop only the OpenAI tunnel sidecar:
 docker compose --profile chatgpt stop chatgpt-tunnel
 ```
 
+Start or stop only the Claude/ngrok sidecar:
+
+```bash
+docker compose --profile claude up -d claude-tunnel
+docker compose --profile claude stop claude-tunnel
+```
+
 ## Ports
 
 | Port | Purpose |
@@ -220,6 +294,7 @@ docker compose --profile chatgpt stop chatgpt-tunnel
 | `8000` | MCP streamable-HTTP endpoint |
 | `8443` | Schwab OAuth callback |
 | `8081` | Optional OpenAI tunnel-client admin UI |
+| `4040` | Optional ngrok admin UI |
 
 All published ports are bound to host loopback (`127.0.0.1`) by default. The
 MCP service still listens on `0.0.0.0` inside the private Compose network so
@@ -274,6 +349,8 @@ docker compose logs -f chatgpt-tunnel
 ## Security
 
 - Keep `.env` and `.schwab-mcp-data` private.
+- Set `SCHWAB_MCP_AUTH_TOKEN` before enabling the `chatgpt` or `claude`
+  profile.
 - Do not commit them to Git or share them with support.
 - Keep Discord or Signal trading approvals enabled for write operations.
 - Never enable `--jesus-take-the-wheel` when the MCP server can be reached by

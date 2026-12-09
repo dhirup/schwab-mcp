@@ -12,6 +12,7 @@ services:
       SCHWAB_MCP_AUTO_STOP: ${SCHWAB_MCP_AUTO_STOP:-true}
       SCHWAB_MCP_AUTO_STOP_TIME: ${SCHWAB_MCP_AUTO_STOP_TIME:-16:00}
       SCHWAB_MCP_AUTO_STOP_TIMEZONE: ${SCHWAB_MCP_AUTO_STOP_TIMEZONE:-America/New_York}
+      SCHWAB_MCP_AUTH_TOKEN: ${SCHWAB_MCP_AUTH_TOKEN:-}
     volumes:
       - ${SCHWAB_MCP_DATA_DIR:-./.schwab-mcp-data}:/root/.local/share/schwab-mcp
     restart: unless-stopped
@@ -35,6 +36,10 @@ services:
       - -c
     command:
       - |
+        if [ -n "$${SCHWAB_MCP_AUTH_TOKEN:-}" ]; then
+          export MCP_EXTRA_HEADERS="Authorization: Bearer $${SCHWAB_MCP_AUTH_TOKEN}"
+          export MCP_DISCOVERY_EXTRA_HEADERS="$${MCP_EXTRA_HEADERS}"
+        fi
         until nc -z schwab-mcp 8000; do
           echo "Waiting for Schwab MCP to start on port 8000..."
           sleep 2
@@ -44,11 +49,33 @@ services:
       CONTROL_PLANE_API_KEY: ${OPENAI_TUNNEL_API_KEY:-}
       CONTROL_PLANE_TUNNEL_ID: ${OPENAI_TUNNEL_ID:-}
       MCP_SERVER_URL: http://schwab-mcp:8000/mcp
+      SCHWAB_MCP_AUTH_TOKEN: ${SCHWAB_MCP_AUTH_TOKEN:-}
       LOG_LEVEL: ${OPENAI_TUNNEL_LOG_LEVEL:-info}
       LOG_FORMAT: ${OPENAI_TUNNEL_LOG_FORMAT:-json}
       HEALTH_LISTEN_ADDR: :8080
     ports:
       - "127.0.0.1:${OPENAI_TUNNEL_ADMIN_PORT:-8081}:8080"
+    depends_on:
+      schwab-mcp:
+        condition: service_healthy
+    restart: unless-stopped
+
+  claude-tunnel:
+    image: ${NGROK_IMAGE:-ngrok/ngrok:latest}
+    profiles:
+      - claude
+    entrypoint:
+      - /bin/sh
+      - -c
+    command:
+      - |
+        : "$${SCHWAB_MCP_AUTH_TOKEN:?Set SCHWAB_MCP_AUTH_TOKEN before exposing MCP through ngrok}"
+        exec /bin/ngrok http http://schwab-mcp:8000
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+      SCHWAB_MCP_AUTH_TOKEN: ${SCHWAB_MCP_AUTH_TOKEN:-}
+    ports:
+      - "127.0.0.1:${NGROK_ADMIN_PORT:-4040}:4040"
     depends_on:
       schwab-mcp:
         condition: service_healthy

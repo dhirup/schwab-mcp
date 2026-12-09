@@ -45,6 +45,9 @@ fi
 if [[ -n "${SCHWAB_CLIENT_SECRET:-}" ]]; then
     run_args+=(-e "SCHWAB_CLIENT_SECRET=${SCHWAB_CLIENT_SECRET}")
 fi
+if [[ -n "${SCHWAB_MCP_AUTH_TOKEN:-}" ]]; then
+    run_args+=(-e "SCHWAB_MCP_AUTH_TOKEN=${SCHWAB_MCP_AUTH_TOKEN}")
+fi
 if [[ -n "${SCHWAB_MCP_AUTO_STOP_TIME:-}" ]]; then
     run_args+=(-e "SCHWAB_MCP_AUTO_STOP_TIME=${SCHWAB_MCP_AUTO_STOP_TIME}")
 fi

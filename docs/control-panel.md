@@ -125,6 +125,31 @@ Secure MCP Tunnel keeps the MCP server private and creates outbound-only HTTPS
 connections to OpenAI. Keep trading approvals enabled and never expose the
 dangerous `--jesus-take-the-wheel` mode through ChatGPT.
 
+To use the MCP server from Claude Desktop and Claude mobile, enable the `claude`
+profile. It runs ngrok with the account's stable free development domain:
+
+```bash
+docker compose --profile claude up -d
+```
+
+Set `NGROK_AUTHTOKEN` and a strong `SCHWAB_MCP_AUTH_TOKEN` in `.env` before
+starting the profile. The ngrok admin UI is available at
+`http://localhost:4040`; add the reported HTTPS URL plus `/mcp` as one custom
+Claude connector and send the same `SCHWAB_MCP_AUTH_TOKEN` as
+`Authorization: Bearer`. Claude's Free plan supports one custom remote
+connector, and that connector can be used from supported desktop, web, and
+mobile clients.
+
+The `claude-tunnel` service refuses to start when
+`SCHWAB_MCP_AUTH_TOKEN` is empty, preventing an unauthenticated public MCP
+endpoint.
+
+Generate the bearer token with:
+
+```bash
+openssl rand -hex 32
+```
+
 ## Startup page workflow
 
 1. Open `http://localhost:8888`.
@@ -168,10 +193,13 @@ Environment variables:
 | `SCHWAB_MCP_AUTO_STOP_TIME` | Auto-stop time | `16:00` |
 | `SCHWAB_MCP_AUTO_STOP_TIMEZONE` | IANA timezone | `America/New_York` |
 | `SCHWAB_MCP_DATA_DIR` | Persistent host data directory | Platform default |
+| `SCHWAB_MCP_AUTH_TOKEN` | Static streamable-HTTP bearer token, 32+ characters | None |
 | `OPENAI_TUNNEL_API_KEY` | Runtime key for Secure MCP Tunnel | None |
 | `OPENAI_TUNNEL_ID` | OpenAI tunnel identifier | None |
 | `OPENAI_TUNNEL_CLIENT_IMAGE` | Tunnel-client container image | `ghcr.io/openai/tunnel-client:latest` |
 | `OPENAI_TUNNEL_ADMIN_PORT` | Local tunnel-client admin/health port | `8081` |
+| `NGROK_AUTHTOKEN` | ngrok account token for the Claude profile | None |
+| `NGROK_ADMIN_PORT` | Local ngrok inspection/admin port | `4040` |
 
 The container command overrides the UI and MCP bind hosts to `0.0.0.0` because
 services must be reachable from other Compose containers. Host port mappings

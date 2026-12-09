@@ -46,7 +46,8 @@ Discord/Signal approval infrastructure for write operations.
 - `docs/end-user-compose.md`: standalone deployment guide for users who only
   download `compose.yaml` and `.env.example`.
 - `compose.yaml`: Docker Compose deployment with the control panel/MCP service
-  and an opt-in OpenAI Secure MCP Tunnel sidecar profile for ChatGPT.
+  plus optional OpenAI Secure MCP Tunnel and ngrok profiles for ChatGPT and
+  Claude remote connectors.
 - `.env.example`: environment template for Compose, including optional tunnel
   token configuration.
 - `scripts/run-container.sh`: macOS/Linux Docker or Podman launcher with
