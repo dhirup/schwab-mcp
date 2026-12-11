@@ -1,0 +1,21 @@
+on_http_request:
+  - expressions:
+      - "req.url.path != '/mcp'"
+    actions:
+      - type: deny
+        config:
+          status_code: 404
+
+  - expressions:
+      - "req.method != 'POST' && req.method != 'OPTIONS'"
+    actions:
+      - type: deny
+        config:
+          status_code: 405
+
+  - expressions:
+      - "!hasReqHeader('Authorization')"
+    actions:
+      - type: deny
+        config:
+          status_code: 401

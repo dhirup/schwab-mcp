@@ -3,7 +3,6 @@ services:
     image: ghcr.io/dhirup/schwab-mcp:latest
     ports:
       - "127.0.0.1:${SCHWAB_MCP_UI_PORT:-8888}:8888"
-      - "127.0.0.1:${SCHWAB_MCP_SERVER_PORT:-8000}:8000"
       - "127.0.0.1:${SCHWAB_MCP_CALLBACK_PORT:-8443}:8443"
     environment:
       SCHWAB_CLIENT_ID: ${SCHWAB_CLIENT_ID:-}
@@ -26,6 +25,20 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+  mcp-local-port:
+    image: ${MCP_LOCAL_PORT_IMAGE:-alpine/socat:1.8.0.3}
+    profiles:
+      - local
+    command:
+      - TCP-LISTEN:8000,fork,reuseaddr
+      - TCP:schwab-mcp:8000
+    ports:
+      - "127.0.0.1:${SCHWAB_MCP_SERVER_PORT:-8000}:8000"
+    depends_on:
+      schwab-mcp:
+        condition: service_healthy
+    restart: unless-stopped
 
   chatgpt-tunnel:
     image: ${OPENAI_TUNNEL_CLIENT_IMAGE:-ghcr.io/openai/tunnel-client:latest}
@@ -70,10 +83,12 @@ services:
     command:
       - |
         : "$${SCHWAB_MCP_AUTH_TOKEN:?Set SCHWAB_MCP_AUTH_TOKEN before exposing MCP through ngrok}"
-        exec /bin/ngrok http http://schwab-mcp:8000
+        exec /bin/ngrok http http://schwab-mcp:8000 --traffic-policy-file /etc/ngrok/policy.yml
     environment:
       NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
       SCHWAB_MCP_AUTH_TOKEN: ${SCHWAB_MCP_AUTH_TOKEN:-}
+    volumes:
+      - ./ngrok-policy.yml:/etc/ngrok/policy.yml:ro
     ports:
       - "127.0.0.1:${NGROK_ADMIN_PORT:-4040}:4040"
     depends_on:

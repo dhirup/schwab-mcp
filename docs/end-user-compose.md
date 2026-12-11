@@ -3,10 +3,12 @@
 Use this guide to run the published Schwab MCP container without cloning or
 building the project source.
 
-You only need these two files:
+You only need these files:
 
 - [`compose.yaml`](../compose.yaml)
 - [`.env.example`](../.env.example)
+- [`ngrok-policy.yml`](../ngrok-policy.yml) (required only for the optional
+  `claude` profile)
 
 The Compose configuration pulls the published images:
 
@@ -32,8 +34,9 @@ mkdir schwab-mcp
 cd schwab-mcp
 ```
 
-Download `compose.yaml` and `.env.example` from the repository and place both
-files in this folder.
+Download `compose.yaml` and `.env.example` from the repository and place them
+in this folder. If you will use the optional `claude` profile, also download
+`ngrok-policy.yml`.
 
 ## 2. Create `.env`
 
@@ -78,6 +81,14 @@ Pull the latest image and start the service:
 
 ```bash
 docker compose pull
+docker compose --profile local up -d
+```
+
+Use the `local` profile when you want a host-local MCP endpoint on
+`http://localhost:8000/mcp`. For tunnel-only usage (no host `8000` publish),
+start without `local`:
+
+```bash
 docker compose up -d
 ```
 
@@ -103,11 +114,21 @@ self-signed certificate warning only after confirming the callback address is:
 https://127.0.0.1:8443/callback
 ```
 
-The MCP endpoint is:
+The MCP endpoint inside the Compose network is always:
+
+```text
+http://schwab-mcp:8000/mcp
+```
+
+With `--profile local`, the same endpoint is also published to:
 
 ```text
 http://localhost:8000/mcp
 ```
+
+Without `local`, host port `8000` is not published. This reduces local attack
+surface while still allowing tunnel sidecars to reach MCP over the private
+Compose network.
 
 ## Persistent files
 
@@ -197,16 +218,21 @@ docker compose --profile claude up -d
 The `claude-tunnel` service exits rather than publishing the endpoint when
 `SCHWAB_MCP_AUTH_TOKEN` is empty.
 
-5. Open the ngrok admin UI:
+The `claude` profile uses [`ngrok-policy.yml`](../ngrok-policy.yml), mounted as
+an ngrok traffic policy file at container startup. Update that file locally and
+restart `claude-tunnel` to apply changes.
+
+5. In the ngrok dashboard, open **Gateway → Endpoints** and copy the public
+   HTTPS URL for the active endpoint:
 
 ```text
-http://localhost:4040
+https://dashboard.ngrok.com/endpoints
 ```
 
-6. Copy the public HTTPS URL and append `/mcp`:
+6. Append `/mcp` to that URL (required):
 
 ```text
-https://your-assigned-name.ngrok-free.app/mcp
+https://your-assigned-name.ngrok-free.dev/mcp
 ```
 
 7. In Claude, open **Settings → Connectors**, choose **Add custom connector**,
@@ -221,11 +247,10 @@ Claude Free currently permits one custom remote connector.
 ngrok's free account-assigned development domain remains stable across agent
 restarts. Do not share it publicly and keep the bearer token private.
 
-Tunnel diagnostics are available at:
+You can inspect Claude connector requests in ngrok at:
 
 ```text
-http://localhost:8081/ui
-http://localhost:8081/readyz
+https://dashboard.ngrok.com/traffic-inspector
 ```
 
 ## Common commands
@@ -291,15 +316,15 @@ docker compose --profile claude stop claude-tunnel
 | Port | Purpose |
 |---|---|
 | `8888` | Control panel |
-| `8000` | MCP streamable-HTTP endpoint |
+| `8000` | MCP streamable-HTTP endpoint (published on host only with `--profile local`) |
 | `8443` | Schwab OAuth callback |
 | `8081` | Optional OpenAI tunnel-client admin UI |
-| `4040` | Optional ngrok admin UI |
+| `4040` | Optional ngrok local API/UI port (may be unavailable on ngrok v3 image defaults) |
 
 All published ports are bound to host loopback (`127.0.0.1`) by default. The
-MCP service still listens on `0.0.0.0` inside the private Compose network so
-the OpenAI tunnel sidecar can reach it, but it is not exposed on the host's
-LAN/public network interfaces.
+MCP service listens on `0.0.0.0` inside the private Compose network so tunnel
+sidecars can reach it. Port `8000` is exposed on host interfaces only when the
+`local` profile is enabled.
 
 Ports can be changed in `.env`. If `SCHWAB_MCP_CALLBACK_PORT` changes, update
 `SCHWAB_CALLBACK_URL` and the callback URL registered in the Schwab developer
@@ -344,6 +369,23 @@ docker compose up -d
 
 ```bash
 docker compose logs -f chatgpt-tunnel
+```
+
+### Claude cannot connect through ngrok
+
+- Confirm MCP is started in the control panel (`http://localhost:8888`) before
+  connecting from Claude.
+- Confirm Claude connector URL includes `/mcp`:
+  `https://<your-ngrok-domain>/mcp`.
+- If ngrok shows error `8012`, upstream is unreachable (usually MCP not
+  started yet).
+- If Schwab MCP logs show `POST / ... 404`, Claude is hitting `/` instead of
+  `/mcp`.
+- Check:
+
+```bash
+docker compose ps
+docker compose logs -f schwab-mcp claude-tunnel
 ```
 
 ## Security
