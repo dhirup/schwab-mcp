@@ -30,6 +30,10 @@ def test_parse_close_time_accepts_valid_time():
     assert parsed.minute == 5
 
 
+def test_control_panel_default_start_time():
+    assert control.ControlPanelSettings().auto_start_time == "09:30"
+
+
 @pytest.mark.parametrize("value", ["", "4pm", "24:00", "16:60", "16-00"])
 def test_parse_close_time_rejects_invalid_time(value: str):
     with pytest.raises(ValueError):
@@ -145,6 +149,10 @@ def test_start_page_preopens_auth_tab_during_user_click():
 
     assert "window.open('about:blank', '_blank')" in html
     assert "authWindow.location.replace(state.auth_url)" in html
+    assert "Authenticate with Schwab" in html
+    assert "document.getElementById('start-btn').disabled = authFailed" in html
+    assert "document.getElementById('stop-btn').disabled = authFailed" in html
+    assert "document.getElementById('auth-btn').disabled = !authFailed" in html
 
 
 def test_stop_server_terminates_managed_child(monkeypatch, panel: control.ControlPanel):
@@ -210,6 +218,9 @@ def test_save_settings_updates_callback_and_daily_stop(monkeypatch, panel: contr
         {
             "mcp_port": 9000,
             "callback_url": "https://localhost:9443/oauth/callback",
+            "auto_start_enabled": True,
+            "auto_start_time": "09:15",
+            "auto_start_timezone": "America/Chicago",
             "auto_stop_time": "15:30",
             "auto_stop_timezone": "America/Chicago",
         }
@@ -217,8 +228,30 @@ def test_save_settings_updates_callback_and_daily_stop(monkeypatch, panel: contr
 
     assert ok is True
     assert panel.settings.mcp_port == 9000
+    assert panel.settings.auto_start_enabled is True
+    assert panel.settings.auto_start_time == "09:15"
     assert panel.settings.auto_stop_time == "15:30"
     assert reconfigured is True
+
+
+def test_supervisor_auto_start_uses_daily_start_schedule(monkeypatch, panel: control.ControlPanel):
+    panel.settings.auto_start_enabled = True
+    panel.settings.auto_start_time = "00:00"
+    panel.settings.auto_start_timezone = "UTC"
+    panel.settings.auto_stop_enabled = False
+
+    calls: list[None] = []
+
+    def fake_start() -> tuple[bool, str]:
+        calls.append(None)
+        return True, "started"
+
+    monkeypatch.setattr(panel, "start_server", fake_start)
+
+    panel._supervise_once()
+    panel._supervise_once()
+
+    assert len(calls) == 1
 
 
 def test_control_panel_cli_passes_configured_defaults(monkeypatch, cli_runner):
@@ -244,6 +277,9 @@ def test_control_panel_cli_passes_configured_defaults(monkeypatch, cli_runner):
             "8001",
             "--callback-url",
             "https://127.0.0.1:9443/callback",
+            "--auto-start",
+            "--auto-start-time",
+            "09:35",
             "--auto-stop-time",
             "15:45",
         ],
@@ -255,4 +291,6 @@ def test_control_panel_cli_passes_configured_defaults(monkeypatch, cli_runner):
     assert settings.ui_port == 8081
     assert settings.mcp_port == 8001
     assert settings.callback_url == "https://127.0.0.1:9443/callback"
+    assert settings.auto_start_enabled is True
+    assert settings.auto_start_time == "09:35"
     assert settings.auto_stop_time == "15:45"

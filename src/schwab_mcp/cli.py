@@ -19,6 +19,7 @@ from schwab_mcp.approvals import (
     SignalApprovalSettings,
 )
 from schwab_mcp.control_panel import (
+    DEFAULT_AUTO_START_TIME,
     DEFAULT_AUTO_STOP_TIME,
     DEFAULT_AUTO_STOP_TIMEZONE,
     DEFAULT_CALLBACK_URL,
@@ -590,6 +591,29 @@ def save_credentials(client_id: str, client_secret: str) -> None:
     help="Path to the Schwab token file.",
 )
 @click.option(
+    "--auto-start-time",
+    type=str,
+    default=DEFAULT_AUTO_START_TIME,
+    envvar="SCHWAB_MCP_AUTO_START_TIME",
+    show_default=True,
+    help="Weekday MCP auto-start time in HH:MM.",
+)
+@click.option(
+    "--auto-start-timezone",
+    type=str,
+    default=DEFAULT_AUTO_STOP_TIMEZONE,
+    envvar="SCHWAB_MCP_AUTO_START_TIMEZONE",
+    show_default=True,
+    help="IANA timezone for the auto-start time.",
+)
+@click.option(
+    "--auto-start/--no-auto-start",
+    default=False,
+    envvar="SCHWAB_MCP_AUTO_START",
+    show_default=True,
+    help="Start the MCP process automatically at the configured weekday start time.",
+)
+@click.option(
     "--auto-stop-time",
     type=str,
     default=DEFAULT_AUTO_STOP_TIME,
@@ -613,6 +637,13 @@ def save_credentials(client_id: str, client_secret: str) -> None:
     help="Stop the MCP process automatically at the configured weekday close.",
 )
 @click.option(
+    "--start-on-launch/--no-start-on-launch",
+    default=True,
+    envvar="SCHWAB_MCP_START_ON_LAUNCH",
+    show_default=True,
+    help="Try starting MCP immediately when the control panel starts.",
+)
+@click.option(
     "--no-technical-tools",
     default=False,
     is_flag=True,
@@ -633,14 +664,19 @@ def control_panel(
     callback_url: str,
     base_url: str,
     token_path: str,
+    auto_start_time: str,
+    auto_start_timezone: str,
+    auto_start: bool,
     auto_stop_time: str,
     auto_stop_timezone: str,
     auto_stop: bool,
+    start_on_launch: bool,
     no_technical_tools: bool,
     json_output: bool,
 ) -> int:
     """Run the browser UI that supervises the MCP server and Schwab OAuth."""
     try:
+        parse_close_time(auto_start_time)
         parse_close_time(auto_stop_time)
         validate_callback_url(callback_url)
         run_control_panel(
@@ -652,6 +688,10 @@ def control_panel(
                 callback_url=callback_url,
                 base_url=base_url,
                 token_path=token_path,
+                auto_start_on_launch=start_on_launch,
+                auto_start_enabled=auto_start,
+                auto_start_time=auto_start_time,
+                auto_start_timezone=auto_start_timezone,
                 no_technical_tools=no_technical_tools,
                 json_output=json_output,
                 auto_stop_enabled=auto_stop,

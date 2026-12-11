@@ -156,13 +156,13 @@ openssl rand -hex 32
 2. Enter and save the Schwab client credentials if they were not supplied as
    environment variables.
 3. Confirm the OAuth callback URL and MCP port.
-4. Click **Start MCP server**.
-5. If authentication is required, the page opens a Schwab authorization tab.
-6. Accept the local callback certificate warning.
-7. After successful authorization, the token is saved and MCP starts
+4. MCP start is attempted automatically on control-panel launch by default.
+5. Use **Start MCP server** or **Stop MCP server** as manual overrides.
+6. If authentication is required, use **Authenticate with Schwab**.
+7. Accept the local callback certificate warning.
+8. After successful authorization, the token is saved and MCP starts
    automatically.
-8. The MCP logs appear in the **MCP logs** panel.
-9. Use **Stop MCP server** to stop the managed process manually.
+9. The MCP logs appear in the **MCP logs** panel.
 
 ## Ports
 
@@ -174,8 +174,8 @@ openssl rand -hex 32
 
 ## Configuration
 
-The startup page can change the MCP host/port, OAuth callback URL, auto-stop
-setting, close time, timezone, and saved Schwab credentials.
+The startup page can change the MCP host/port, OAuth callback URL, optional
+weekday auto-start and auto-stop schedules, and saved Schwab credentials.
 
 Environment variables:
 
@@ -189,6 +189,10 @@ Environment variables:
 | `SCHWAB_MCP_UI_HOST` | Control-panel bind host | `127.0.0.1` |
 | `SCHWAB_MCP_SERVER_HOST` | Managed MCP bind host | `127.0.0.1` |
 | `SCHWAB_CALLBACK_URL` | OAuth callback URL | `https://127.0.0.1:8443/callback` |
+| `SCHWAB_MCP_START_ON_LAUNCH` | Try starting MCP when control panel starts | `true` |
+| `SCHWAB_MCP_AUTO_START` | Enable weekday start-time auto-start | `false` |
+| `SCHWAB_MCP_AUTO_START_TIME` | Auto-start time | `09:30` |
+| `SCHWAB_MCP_AUTO_START_TIMEZONE` | IANA timezone | `America/New_York` |
 | `SCHWAB_MCP_AUTO_STOP` | Enable weekday close-time auto-stop | `true` |
 | `SCHWAB_MCP_AUTO_STOP_TIME` | Auto-stop time | `16:00` |
 | `SCHWAB_MCP_AUTO_STOP_TIMEZONE` | IANA timezone | `America/New_York` |
@@ -222,11 +226,10 @@ docker run --rm -it \
 
 ## OAuth troubleshooting
 
-If clicking **Start MCP server** shows that token age exceeds the allowed
-maximum:
+If startup authentication is required or token age exceeds the allowed maximum:
 
 1. Confirm Client ID and Client Secret are saved.
-2. Allow popups for `http://localhost:8888`.
+2. Click **Authenticate with Schwab** in the control panel.
 3. Confirm `https://127.0.0.1:8443/callback` is configured in the Schwab
    developer application.
 4. Ensure port `8443` is not used by another process.

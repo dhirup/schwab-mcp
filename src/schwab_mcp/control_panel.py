@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 APP_NAME = "schwab-mcp"
 DEFAULT_CALLBACK_URL = "https://127.0.0.1:8443/callback"
+DEFAULT_AUTO_START_TIME = "09:30"
 DEFAULT_AUTO_STOP_TIME = "16:00"
 DEFAULT_AUTO_STOP_TIMEZONE = "America/New_York"
 _LOG_LIMIT = 500
@@ -62,6 +63,10 @@ class ControlPanelSettings:
     token_path: str = tokens.token_path(APP_NAME)
     no_technical_tools: bool = False
     json_output: bool = False
+    auto_start_on_launch: bool = True
+    auto_start_enabled: bool = False
+    auto_start_time: str = DEFAULT_AUTO_START_TIME
+    auto_start_timezone: str = DEFAULT_AUTO_STOP_TIMEZONE
     auto_stop_enabled: bool = True
     auto_stop_time: str = DEFAULT_AUTO_STOP_TIME
     auto_stop_timezone: str = DEFAULT_AUTO_STOP_TIMEZONE
@@ -170,6 +175,7 @@ class ControlPanel:
         self._auth_reason: str | None = None
         self._restart_after_auth = False
         self._last_token_check = 0.0
+        self._last_auto_start_day: str | None = None
         self._last_auto_stop_day: str | None = None
         self._callback_port_change: Any | None = None
         self._callback_error: str | None = None
@@ -413,6 +419,16 @@ class ControlPanel:
                 self.settings.callback_url = callback_url
             if "auto_stop_enabled" in payload:
                 self.settings.auto_stop_enabled = bool(payload["auto_stop_enabled"])
+            if "auto_start_enabled" in payload:
+                self.settings.auto_start_enabled = bool(payload["auto_start_enabled"])
+            if "auto_start_time" in payload:
+                start_time = str(payload["auto_start_time"]).strip()
+                parse_close_time(start_time)
+                self.settings.auto_start_time = start_time
+            if "auto_start_timezone" in payload:
+                timezone_name = str(payload["auto_start_timezone"]).strip()
+                ZoneInfo(timezone_name)
+                self.settings.auto_start_timezone = timezone_name
             if "auto_stop_time" in payload:
                 close_time = str(payload["auto_stop_time"]).strip()
                 parse_close_time(close_time)
@@ -440,6 +456,14 @@ class ControlPanel:
         with self._lock:
             process = self._process
             running = process is not None and process.poll() is None
+            if self.settings.auto_start_enabled:
+                next_start = next_market_close(
+                    datetime.now(UTC),
+                    parse_close_time(self.settings.auto_start_time),
+                    self.settings.auto_start_timezone,
+                ).isoformat()
+            else:
+                next_start = None
             if self.settings.auto_stop_enabled:
                 next_close = next_market_close(
                     datetime.now(UTC),
@@ -454,6 +478,10 @@ class ControlPanel:
                 "mcp_host": self.settings.mcp_host,
                 "mcp_port": self.settings.mcp_port,
                 "callback_url": self.settings.callback_url,
+                "auto_start_enabled": self.settings.auto_start_enabled,
+                "auto_start_time": self.settings.auto_start_time,
+                "auto_start_timezone": self.settings.auto_start_timezone,
+                "next_auto_start": next_start,
                 "auto_stop_enabled": self.settings.auto_stop_enabled,
                 "auto_stop_time": self.settings.auto_stop_time,
                 "auto_stop_timezone": self.settings.auto_stop_timezone,
@@ -498,6 +526,7 @@ class ControlPanel:
             self._stop_event.wait(_SUPERVISOR_INTERVAL_SECONDS)
 
     def _supervise_once(self) -> None:
+        should_auto_start = False
         with self._lock:
             process = self._process
             if process is not None and process.poll() is not None:
@@ -507,9 +536,24 @@ class ControlPanel:
                 self._process = None
                 return
             if process is None:
-                return
+                if self.settings.auto_start_enabled:
+                    local_zone = ZoneInfo(self.settings.auto_start_timezone)
+                    local_now = datetime.now(local_zone)
+                    start_time = parse_close_time(self.settings.auto_start_time)
+                    start = local_now.replace(
+                        hour=start_time.hour,
+                        minute=start_time.minute,
+                        second=0,
+                        microsecond=0,
+                    )
+                    today = local_now.date().isoformat()
+                    if local_now.weekday() < 5 and local_now >= start and self._last_auto_start_day != today:
+                        self._last_auto_start_day = today
+                        should_auto_start = True
+                if not should_auto_start:
+                    return
 
-            if self.settings.auto_stop_enabled:
+            if process is not None and self.settings.auto_stop_enabled:
                 local_zone = ZoneInfo(self.settings.auto_stop_timezone)
                 local_now = datetime.now(local_zone)
                 close_time = parse_close_time(self.settings.auto_stop_time)
@@ -533,10 +577,15 @@ class ControlPanel:
                     ).start()
                     return
 
-            now = time.monotonic()
-            if now - self._last_token_check < _TOKEN_CHECK_INTERVAL_SECONDS:
-                return
-            self._last_token_check = now
+            if process is not None:
+                now = time.monotonic()
+                if now - self._last_token_check < _TOKEN_CHECK_INTERVAL_SECONDS:
+                    return
+                self._last_token_check = now
+
+        if should_auto_start:
+            self.start_server()
+            return
 
         if not self._validate_token():
             self._handle_runtime_auth_problem(self._auth_reason or "Schwab token refresh is required.")
@@ -589,14 +638,18 @@ def _startup_html() -> str:
       <p id="auth-reason"></p>
       <a id="auth-link" target="_blank" rel="noopener noreferrer">Open Schwab authentication</a>
     </div>
-    <button onclick="startServer()">Start MCP server</button>
-    <button class="danger" onclick="stopServer()">Stop MCP server</button>
+    <button id="start-btn" onclick="startServer()">Start MCP server</button>
+    <button id="stop-btn" class="danger" onclick="stopServer()">Stop MCP server</button>
+    <button id="auth-btn" onclick="openAuthLink()" disabled>Authenticate with Schwab</button>
   </div>
   <div class="card">
     <h2>Configuration</h2>
     <div class="row"><label for="mcp-host">MCP host</label><input id="mcp-host"></div>
     <div class="row"><label for="mcp-port">MCP port</label><input id="mcp-port" type="number" min="1" max="65535"></div>
     <div class="row"><label for="callback-url">OAuth callback URL</label><input id="callback-url"></div>
+    <div class="row"><label for="auto-start">Auto-start on weekdays</label><input id="auto-start" type="checkbox"></div>
+    <div class="row"><label for="start-time">Start time</label><input id="start-time" placeholder="09:30"></div>
+    <div class="row"><label for="start-timezone">Start timezone</label><input id="start-timezone" placeholder="America/New_York"></div>
     <div class="row"><label for="auto-stop">Auto-stop on weekdays</label><input id="auto-stop" type="checkbox"></div>
     <div class="row"><label for="close-time">Close time</label><input id="close-time" placeholder="16:00"></div>
     <div class="row"><label for="timezone">Timezone</label><input id="timezone" placeholder="America/New_York"></div>
@@ -609,7 +662,6 @@ def _startup_html() -> str:
     <pre id="logs"></pre>
   </div>
   <script>
-    let openedAuthUrl = null;
     async function request(url, options = {}) {
       const response = await fetch(url, options);
       const payload = await response.json();
@@ -623,10 +675,13 @@ def _startup_html() -> str:
         status.textContent = `MCP: ${state.running ? 'RUNNING' : 'STOPPED'}${state.pid ? ` (PID ${state.pid})` : ''}`;
         status.className = state.running ? 'running' : 'stopped';
         document.getElementById('event').textContent =
-          `${state.last_event} ${state.next_auto_stop ? `Next auto-stop: ${state.next_auto_stop}` : ''}`;
+          `${state.last_event} ${state.next_auto_start ? `Next auto-start: ${state.next_auto_start}` : ''} ${state.next_auto_stop ? `Next auto-stop: ${state.next_auto_stop}` : ''}`;
         document.getElementById('mcp-host').value = state.mcp_host;
         document.getElementById('mcp-port').value = state.mcp_port;
         document.getElementById('callback-url').value = state.callback_url;
+        document.getElementById('auto-start').checked = state.auto_start_enabled;
+        document.getElementById('start-time').value = state.auto_start_time;
+        document.getElementById('start-timezone').value = state.auto_start_timezone;
         document.getElementById('auto-stop').checked = state.auto_stop_enabled;
         document.getElementById('close-time').value = state.auto_stop_time;
         document.getElementById('timezone').value = state.auto_stop_timezone;
@@ -637,10 +692,10 @@ def _startup_html() -> str:
         document.getElementById('auth-reason').textContent = state.auth_reason || state.callback_error || '';
         const link = document.getElementById('auth-link');
         link.href = state.auth_url || '#';
-        if (state.auth_url && state.auth_url !== openedAuthUrl) {
-          openedAuthUrl = state.auth_url;
-          window.open(state.auth_url, '_blank', 'noopener,noreferrer');
-        }
+        const authFailed = Boolean(state.auth_required && state.auth_url);
+        document.getElementById('start-btn').disabled = authFailed;
+        document.getElementById('stop-btn').disabled = authFailed;
+        document.getElementById('auth-btn').disabled = !authFailed;
       } catch (error) {
         document.getElementById('event').textContent = `Control panel error: ${error}`;
       }
@@ -670,11 +725,22 @@ def _startup_html() -> str:
       catch (error) { alert(error); }
       await refresh();
     }
+    function openAuthLink() {
+      const link = document.getElementById('auth-link').href;
+      if (!link || link.endsWith('#')) {
+        alert('No authentication link is available yet.');
+        return;
+      }
+      window.open(link, '_blank', 'noopener,noreferrer');
+    }
     async function saveSettings() {
       const payload = {
         mcp_host: document.getElementById('mcp-host').value,
         mcp_port: Number(document.getElementById('mcp-port').value),
         callback_url: document.getElementById('callback-url').value,
+        auto_start_enabled: document.getElementById('auto-start').checked,
+        auto_start_time: document.getElementById('start-time').value,
+        auto_start_timezone: document.getElementById('start-timezone').value,
         auto_stop_enabled: document.getElementById('auto-stop').checked,
         auto_stop_time: document.getElementById('close-time').value,
         auto_stop_timezone: document.getElementById('timezone').value
@@ -787,6 +853,8 @@ def run_control_panel(settings: ControlPanelSettings) -> None:
     """Serve the startup page and OAuth callback listener until interrupted."""
     _port(settings.ui_port, "UI port")
     _port(settings.mcp_port, "MCP port")
+    parse_close_time(settings.auto_start_time)
+    ZoneInfo(settings.auto_start_timezone)
     parse_close_time(settings.auto_stop_time)
     ZoneInfo(settings.auto_stop_timezone)
     validate_callback_url(settings.callback_url)
@@ -794,6 +862,8 @@ def run_control_panel(settings: ControlPanelSettings) -> None:
     panel = ControlPanel(settings)
     callbacks = CallbackServer(panel)
     callbacks.start()
+    if settings.auto_start_on_launch:
+        panel.start_server()
 
     class Handler(BaseHTTPRequestHandler):
         def _json(self, payload: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> None:
@@ -863,6 +933,7 @@ def run_control_panel(settings: ControlPanelSettings) -> None:
 __all__ = [
     "ControlPanel",
     "ControlPanelSettings",
+    "DEFAULT_AUTO_START_TIME",
     "DEFAULT_CALLBACK_URL",
     "next_market_close",
     "parse_close_time",
