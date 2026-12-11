@@ -63,7 +63,7 @@ class ControlPanelSettings:
     token_path: str = tokens.token_path(APP_NAME)
     no_technical_tools: bool = False
     json_output: bool = False
-    auto_start_on_launch: bool = True
+    always_on: bool = True
     auto_start_enabled: bool = False
     auto_start_time: str = DEFAULT_AUTO_START_TIME
     auto_start_timezone: str = DEFAULT_AUTO_STOP_TIMEZONE
@@ -104,7 +104,7 @@ def next_market_close(
     close_time: dt_time,
     timezone_name: str,
 ) -> datetime:
-    """Return the next weekday close in UTC."""
+    """Return the next daily scheduled time in UTC."""
     local_zone = ZoneInfo(timezone_name)
     local_now = now.astimezone(local_zone)
     close = local_now.replace(
@@ -114,8 +114,6 @@ def next_market_close(
         microsecond=0,
     )
     if close <= local_now:
-        close += timedelta(days=1)
-    while close.weekday() >= 5:
         close += timedelta(days=1)
     return close.astimezone(UTC)
 
@@ -421,6 +419,8 @@ class ControlPanel:
                 self.settings.auto_stop_enabled = bool(payload["auto_stop_enabled"])
             if "auto_start_enabled" in payload:
                 self.settings.auto_start_enabled = bool(payload["auto_start_enabled"])
+            if "always_on" in payload:
+                self.settings.always_on = bool(payload["always_on"])
             if "auto_start_time" in payload:
                 start_time = str(payload["auto_start_time"]).strip()
                 parse_close_time(start_time)
@@ -437,6 +437,13 @@ class ControlPanel:
                 timezone_name = str(payload["auto_stop_timezone"]).strip()
                 ZoneInfo(timezone_name)
                 self.settings.auto_stop_timezone = timezone_name
+            if "always_on" in payload:
+                if self.settings.always_on:
+                    self.settings.auto_start_enabled = False
+                    self.settings.auto_stop_enabled = False
+                else:
+                    self.settings.auto_start_enabled = True
+                    self.settings.auto_stop_enabled = True
             if any(key in payload for key in ("client_id", "client_secret")):
                 client_id = str(payload.get("client_id", "")).strip()
                 client_secret = str(payload.get("client_secret", "")).strip()
@@ -456,7 +463,10 @@ class ControlPanel:
         with self._lock:
             process = self._process
             running = process is not None and process.poll() is None
-            if self.settings.auto_start_enabled:
+            if self.settings.always_on:
+                next_start = None
+                next_close = None
+            elif self.settings.auto_start_enabled:
                 next_start = next_market_close(
                     datetime.now(UTC),
                     parse_close_time(self.settings.auto_start_time),
@@ -464,7 +474,9 @@ class ControlPanel:
                 ).isoformat()
             else:
                 next_start = None
-            if self.settings.auto_stop_enabled:
+            if self.settings.always_on:
+                next_close = None
+            elif self.settings.auto_stop_enabled:
                 next_close = next_market_close(
                     datetime.now(UTC),
                     parse_close_time(self.settings.auto_stop_time),
@@ -478,6 +490,7 @@ class ControlPanel:
                 "mcp_host": self.settings.mcp_host,
                 "mcp_port": self.settings.mcp_port,
                 "callback_url": self.settings.callback_url,
+                "always_on": self.settings.always_on,
                 "auto_start_enabled": self.settings.auto_start_enabled,
                 "auto_start_time": self.settings.auto_start_time,
                 "auto_start_timezone": self.settings.auto_start_timezone,
@@ -536,6 +549,8 @@ class ControlPanel:
                 self._process = None
                 return
             if process is None:
+                if self.settings.always_on:
+                    return
                 if self.settings.auto_start_enabled:
                     local_zone = ZoneInfo(self.settings.auto_start_timezone)
                     local_now = datetime.now(local_zone)
@@ -547,13 +562,13 @@ class ControlPanel:
                         microsecond=0,
                     )
                     today = local_now.date().isoformat()
-                    if local_now.weekday() < 5 and local_now >= start and self._last_auto_start_day != today:
+                    if local_now >= start and self._last_auto_start_day != today:
                         self._last_auto_start_day = today
                         should_auto_start = True
                 if not should_auto_start:
                     return
 
-            if process is not None and self.settings.auto_stop_enabled:
+            if process is not None and not self.settings.always_on and self.settings.auto_stop_enabled:
                 local_zone = ZoneInfo(self.settings.auto_stop_timezone)
                 local_now = datetime.now(local_zone)
                 close_time = parse_close_time(self.settings.auto_stop_time)
@@ -564,7 +579,7 @@ class ControlPanel:
                     microsecond=0,
                 )
                 today = local_now.date().isoformat()
-                if local_now.weekday() < 5 and local_now >= close and self._last_auto_stop_day != today:
+                if local_now >= close and self._last_auto_stop_day != today:
                     self._last_auto_stop_day = today
                     threading.Thread(
                         target=self.stop_server,
@@ -647,10 +662,9 @@ def _startup_html() -> str:
     <div class="row"><label for="mcp-host">MCP host</label><input id="mcp-host"></div>
     <div class="row"><label for="mcp-port">MCP port</label><input id="mcp-port" type="number" min="1" max="65535"></div>
     <div class="row"><label for="callback-url">OAuth callback URL</label><input id="callback-url"></div>
-    <div class="row"><label for="auto-start">Auto-start on weekdays</label><input id="auto-start" type="checkbox"></div>
+    <div class="row"><label for="always-on">Run MCP continuously</label><input id="always-on" type="checkbox"></div>
     <div class="row"><label for="start-time">Start time</label><input id="start-time" placeholder="09:30"></div>
     <div class="row"><label for="start-timezone">Start timezone</label><input id="start-timezone" placeholder="America/New_York"></div>
-    <div class="row"><label for="auto-stop">Auto-stop on weekdays</label><input id="auto-stop" type="checkbox"></div>
     <div class="row"><label for="close-time">Close time</label><input id="close-time" placeholder="16:00"></div>
     <div class="row"><label for="timezone">Timezone</label><input id="timezone" placeholder="America/New_York"></div>
     <div class="row"><label for="client-id">Schwab Client ID</label><input id="client-id" autocomplete="off"></div>
@@ -679,12 +693,16 @@ def _startup_html() -> str:
         document.getElementById('mcp-host').value = state.mcp_host;
         document.getElementById('mcp-port').value = state.mcp_port;
         document.getElementById('callback-url').value = state.callback_url;
-        document.getElementById('auto-start').checked = state.auto_start_enabled;
+        document.getElementById('always-on').checked = state.always_on;
         document.getElementById('start-time').value = state.auto_start_time;
         document.getElementById('start-timezone').value = state.auto_start_timezone;
-        document.getElementById('auto-stop').checked = state.auto_stop_enabled;
         document.getElementById('close-time').value = state.auto_stop_time;
         document.getElementById('timezone').value = state.auto_stop_timezone;
+        const scheduled = !state.always_on;
+        document.getElementById('start-time').disabled = !scheduled;
+        document.getElementById('start-timezone').disabled = !scheduled;
+        document.getElementById('close-time').disabled = !scheduled;
+        document.getElementById('timezone').disabled = !scheduled;
         document.getElementById('logs').textContent = state.logs.join('\\n');
         document.getElementById('logs').scrollTop = document.getElementById('logs').scrollHeight;
         const auth = document.getElementById('auth');
@@ -738,10 +756,9 @@ def _startup_html() -> str:
         mcp_host: document.getElementById('mcp-host').value,
         mcp_port: Number(document.getElementById('mcp-port').value),
         callback_url: document.getElementById('callback-url').value,
-        auto_start_enabled: document.getElementById('auto-start').checked,
+        always_on: document.getElementById('always-on').checked,
         auto_start_time: document.getElementById('start-time').value,
         auto_start_timezone: document.getElementById('start-timezone').value,
-        auto_stop_enabled: document.getElementById('auto-stop').checked,
         auto_stop_time: document.getElementById('close-time').value,
         auto_stop_timezone: document.getElementById('timezone').value
       };
@@ -862,7 +879,7 @@ def run_control_panel(settings: ControlPanelSettings) -> None:
     panel = ControlPanel(settings)
     callbacks = CallbackServer(panel)
     callbacks.start()
-    if settings.auto_start_on_launch:
+    if settings.always_on:
         panel.start_server()
 
     class Handler(BaseHTTPRequestHandler):

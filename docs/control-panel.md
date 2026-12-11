@@ -174,8 +174,9 @@ openssl rand -hex 32
 
 ## Configuration
 
-The startup page can change the MCP host/port, OAuth callback URL, optional
-weekday auto-start and auto-stop schedules, and saved Schwab credentials.
+The startup page can change the MCP host/port, OAuth callback URL, continuous
+run mode, optional daily auto-start and auto-stop schedules, and saved Schwab
+credentials.
 
 Environment variables:
 
@@ -189,11 +190,11 @@ Environment variables:
 | `SCHWAB_MCP_UI_HOST` | Control-panel bind host | `127.0.0.1` |
 | `SCHWAB_MCP_SERVER_HOST` | Managed MCP bind host | `127.0.0.1` |
 | `SCHWAB_CALLBACK_URL` | OAuth callback URL | `https://127.0.0.1:8443/callback` |
-| `SCHWAB_MCP_START_ON_LAUNCH` | Try starting MCP when control panel starts | `true` |
-| `SCHWAB_MCP_AUTO_START` | Enable weekday start-time auto-start | `false` |
+| `SCHWAB_MCP_ALWAYS_ON` | Run MCP continuously (ignore schedule) | `true` |
+| `SCHWAB_MCP_AUTO_START` | Enable daily start-time auto-start | `false` |
 | `SCHWAB_MCP_AUTO_START_TIME` | Auto-start time | `09:30` |
 | `SCHWAB_MCP_AUTO_START_TIMEZONE` | IANA timezone | `America/New_York` |
-| `SCHWAB_MCP_AUTO_STOP` | Enable weekday close-time auto-stop | `true` |
+| `SCHWAB_MCP_AUTO_STOP` | Enable daily close-time auto-stop | `true` |
 | `SCHWAB_MCP_AUTO_STOP_TIME` | Auto-stop time | `16:00` |
 | `SCHWAB_MCP_AUTO_STOP_TIMEZONE` | IANA timezone | `America/New_York` |
 | `SCHWAB_MCP_DATA_DIR` | Persistent host data directory | Platform default |

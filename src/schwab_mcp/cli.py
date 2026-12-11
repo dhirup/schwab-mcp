@@ -591,6 +591,13 @@ def save_credentials(client_id: str, client_secret: str) -> None:
     help="Path to the Schwab token file.",
 )
 @click.option(
+    "--always-on/--scheduled-window",
+    default=True,
+    envvar="SCHWAB_MCP_ALWAYS_ON",
+    show_default=True,
+    help="Run MCP continuously; disable to use daily scheduled start/stop times.",
+)
+@click.option(
     "--auto-start-time",
     type=str,
     default=DEFAULT_AUTO_START_TIME,
@@ -611,7 +618,7 @@ def save_credentials(client_id: str, client_secret: str) -> None:
     default=False,
     envvar="SCHWAB_MCP_AUTO_START",
     show_default=True,
-    help="Start the MCP process automatically at the configured weekday start time.",
+    help="Start the MCP process automatically at the configured daily start time.",
 )
 @click.option(
     "--auto-stop-time",
@@ -634,14 +641,7 @@ def save_credentials(client_id: str, client_secret: str) -> None:
     default=True,
     envvar="SCHWAB_MCP_AUTO_STOP",
     show_default=True,
-    help="Stop the MCP process automatically at the configured weekday close.",
-)
-@click.option(
-    "--start-on-launch/--no-start-on-launch",
-    default=True,
-    envvar="SCHWAB_MCP_START_ON_LAUNCH",
-    show_default=True,
-    help="Try starting MCP immediately when the control panel starts.",
+    help="Stop the MCP process automatically at the configured daily close time.",
 )
 @click.option(
     "--no-technical-tools",
@@ -664,13 +664,13 @@ def control_panel(
     callback_url: str,
     base_url: str,
     token_path: str,
+    always_on: bool,
     auto_start_time: str,
     auto_start_timezone: str,
     auto_start: bool,
     auto_stop_time: str,
     auto_stop_timezone: str,
     auto_stop: bool,
-    start_on_launch: bool,
     no_technical_tools: bool,
     json_output: bool,
 ) -> int:
@@ -679,6 +679,12 @@ def control_panel(
         parse_close_time(auto_start_time)
         parse_close_time(auto_stop_time)
         validate_callback_url(callback_url)
+        if always_on:
+            auto_start = False
+            auto_stop = False
+        else:
+            auto_start = True
+            auto_stop = True
         run_control_panel(
             ControlPanelSettings(
                 ui_host=ui_host,
@@ -688,7 +694,7 @@ def control_panel(
                 callback_url=callback_url,
                 base_url=base_url,
                 token_path=token_path,
-                auto_start_on_launch=start_on_launch,
+                always_on=always_on,
                 auto_start_enabled=auto_start,
                 auto_start_time=auto_start_time,
                 auto_start_timezone=auto_start_timezone,

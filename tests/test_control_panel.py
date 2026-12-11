@@ -61,7 +61,7 @@ def test_validate_callback_url_rejects_nonlocal_or_insecure_callback(value: str)
         control.validate_callback_url(value)
 
 
-def test_next_market_close_advances_from_friday_to_monday():
+def test_next_market_close_advances_to_next_day():
     friday_after_close = datetime(2026, 11, 13, 21, 30, tzinfo=UTC)
 
     result = control.next_market_close(
@@ -70,8 +70,8 @@ def test_next_market_close_advances_from_friday_to_monday():
         "America/New_York",
     )
 
-    assert result.weekday() == 0
-    assert result.date().isoformat() == "2026-11-16"
+    assert result.weekday() == 5
+    assert result.date().isoformat() == "2026-11-14"
 
 
 class FakeProcess:
@@ -218,7 +218,7 @@ def test_save_settings_updates_callback_and_daily_stop(monkeypatch, panel: contr
         {
             "mcp_port": 9000,
             "callback_url": "https://localhost:9443/oauth/callback",
-            "auto_start_enabled": True,
+            "always_on": False,
             "auto_start_time": "09:15",
             "auto_start_timezone": "America/Chicago",
             "auto_stop_time": "15:30",
@@ -228,13 +228,16 @@ def test_save_settings_updates_callback_and_daily_stop(monkeypatch, panel: contr
 
     assert ok is True
     assert panel.settings.mcp_port == 9000
+    assert panel.settings.always_on is False
     assert panel.settings.auto_start_enabled is True
+    assert panel.settings.auto_stop_enabled is True
     assert panel.settings.auto_start_time == "09:15"
     assert panel.settings.auto_stop_time == "15:30"
     assert reconfigured is True
 
 
 def test_supervisor_auto_start_uses_daily_start_schedule(monkeypatch, panel: control.ControlPanel):
+    panel.settings.always_on = False
     panel.settings.auto_start_enabled = True
     panel.settings.auto_start_time = "00:00"
     panel.settings.auto_start_timezone = "UTC"
@@ -252,6 +255,29 @@ def test_supervisor_auto_start_uses_daily_start_schedule(monkeypatch, panel: con
     panel._supervise_once()
 
     assert len(calls) == 1
+
+
+def test_always_on_mode_disables_scheduling(monkeypatch, panel: control.ControlPanel):
+    panel.settings.always_on = True
+    panel.settings.auto_start_enabled = True
+    panel.settings.auto_stop_enabled = True
+    panel.settings.auto_start_time = "00:00"
+    panel.settings.auto_stop_time = "00:00"
+
+    calls: list[None] = []
+
+    def fake_start() -> tuple[bool, str]:
+        calls.append(None)
+        return True, "started"
+
+    monkeypatch.setattr(panel, "start_server", fake_start)
+
+    panel._supervise_once()
+
+    assert not calls
+    status = panel.status()
+    assert status["next_auto_start"] is None
+    assert status["next_auto_stop"] is None
 
 
 def test_control_panel_cli_passes_configured_defaults(monkeypatch, cli_runner):
@@ -277,7 +303,7 @@ def test_control_panel_cli_passes_configured_defaults(monkeypatch, cli_runner):
             "8001",
             "--callback-url",
             "https://127.0.0.1:9443/callback",
-            "--auto-start",
+            "--scheduled-window",
             "--auto-start-time",
             "09:35",
             "--auto-stop-time",
@@ -291,6 +317,8 @@ def test_control_panel_cli_passes_configured_defaults(monkeypatch, cli_runner):
     assert settings.ui_port == 8081
     assert settings.mcp_port == 8001
     assert settings.callback_url == "https://127.0.0.1:9443/callback"
+    assert settings.always_on is False
     assert settings.auto_start_enabled is True
+    assert settings.auto_stop_enabled is True
     assert settings.auto_start_time == "09:35"
     assert settings.auto_stop_time == "15:45"
