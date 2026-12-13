@@ -4,6 +4,7 @@ import os
 import sys
 from collections.abc import Callable
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import anyio
 import click
@@ -603,22 +604,15 @@ def save_credentials(client_id: str, client_secret: str) -> None:
     default=DEFAULT_AUTO_START_TIME,
     envvar="SCHWAB_MCP_AUTO_START_TIME",
     show_default=True,
-    help="Weekday MCP auto-start time in HH:MM.",
+    help="Daily MCP auto-start time in HH:MM.",
 )
 @click.option(
-    "--auto-start-timezone",
+    "--schedule-timezone",
     type=str,
     default=DEFAULT_AUTO_STOP_TIMEZONE,
-    envvar="SCHWAB_MCP_AUTO_START_TIMEZONE",
+    envvar="SCHWAB_MCP_SCHEDULE_TIMEZONE",
     show_default=True,
-    help="IANA timezone for the auto-start time.",
-)
-@click.option(
-    "--auto-start/--no-auto-start",
-    default=False,
-    envvar="SCHWAB_MCP_AUTO_START",
-    show_default=True,
-    help="Start the MCP process automatically at the configured daily start time.",
+    help="IANA timezone for daily schedule times.",
 )
 @click.option(
     "--auto-stop-time",
@@ -626,22 +620,14 @@ def save_credentials(client_id: str, client_secret: str) -> None:
     default=DEFAULT_AUTO_STOP_TIME,
     envvar="SCHWAB_MCP_AUTO_STOP_TIME",
     show_default=True,
-    help="Weekday MCP auto-stop time in HH:MM.",
+    help="Daily MCP auto-stop time in HH:MM.",
 )
 @click.option(
-    "--auto-stop-timezone",
-    type=str,
-    default=DEFAULT_AUTO_STOP_TIMEZONE,
-    envvar="SCHWAB_MCP_AUTO_STOP_TIMEZONE",
-    show_default=True,
-    help="IANA timezone for the auto-stop time.",
-)
-@click.option(
-    "--auto-stop/--no-auto-stop",
+    "--run-on-weekends/--no-run-on-weekends",
     default=True,
-    envvar="SCHWAB_MCP_AUTO_STOP",
+    envvar="SCHWAB_MCP_RUN_ON_WEEKENDS",
     show_default=True,
-    help="Stop the MCP process automatically at the configured daily close time.",
+    help="Apply the daily schedule on weekends.",
 )
 @click.option(
     "--no-technical-tools",
@@ -666,11 +652,9 @@ def control_panel(
     token_path: str,
     always_on: bool,
     auto_start_time: str,
-    auto_start_timezone: str,
-    auto_start: bool,
+    schedule_timezone: str,
     auto_stop_time: str,
-    auto_stop_timezone: str,
-    auto_stop: bool,
+    run_on_weekends: bool,
     no_technical_tools: bool,
     json_output: bool,
 ) -> int:
@@ -678,13 +662,8 @@ def control_panel(
     try:
         parse_close_time(auto_start_time)
         parse_close_time(auto_stop_time)
+        ZoneInfo(schedule_timezone)
         validate_callback_url(callback_url)
-        if always_on:
-            auto_start = False
-            auto_stop = False
-        else:
-            auto_start = True
-            auto_stop = True
         run_control_panel(
             ControlPanelSettings(
                 ui_host=ui_host,
@@ -695,14 +674,12 @@ def control_panel(
                 base_url=base_url,
                 token_path=token_path,
                 always_on=always_on,
-                auto_start_enabled=auto_start,
+                runs_on_weekends=run_on_weekends,
                 auto_start_time=auto_start_time,
-                auto_start_timezone=auto_start_timezone,
+                schedule_timezone=schedule_timezone,
                 no_technical_tools=no_technical_tools,
                 json_output=json_output,
-                auto_stop_enabled=auto_stop,
                 auto_stop_time=auto_stop_time,
-                auto_stop_timezone=auto_stop_timezone,
             )
         )
         return 0

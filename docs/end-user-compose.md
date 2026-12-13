@@ -103,15 +103,16 @@ The control panel lets you:
 - Start or stop the MCP process
 - Complete Schwab authentication
 - Configure the MCP port and OAuth callback
-- Configure optional daily auto-start and auto-stop windows
+- Configure optional daily auto-start/auto-stop windows and weekend scheduling
 - View MCP logs
 - Authenticate with Schwab from the page when token refresh/login is needed
 
 By default, the control panel runs MCP continuously and starts it on launch.
 If you disable continuous mode in the UI, daily auto-start and auto-stop
-scheduling controls become active. If Schwab authentication is required, use
-the **Authenticate with Schwab** button in the control panel. Accept the local
-self-signed certificate warning only after confirming the callback address is:
+scheduling controls (including weekend behavior) become active. If Schwab
+authentication is required, use the **Authenticate with Schwab** button in the
+control panel. Accept the local self-signed certificate warning only after
+confirming the callback address is:
 
 ```text
 https://127.0.0.1:8443/callback

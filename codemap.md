@@ -42,7 +42,7 @@ Discord/Signal approval infrastructure for write operations.
   coding style, testing patterns, security notes, and commit format.
 - `README.md`: user-facing setup and usage documentation.
 - `docs/control-panel.md`: fork-specific Docker control-panel, OAuth callback,
-  launcher-script, and troubleshooting documentation.
+  and troubleshooting documentation.
 - `docs/end-user-compose.md`: standalone deployment guide for users who only
   download `compose.yaml` and `.env.example`.
 - `compose.yaml`: Docker Compose deployment with the control panel/MCP service
@@ -50,10 +50,6 @@ Discord/Signal approval infrastructure for write operations.
   Claude remote connectors.
 - `.env.example`: environment template for Compose, including optional tunnel
   token configuration.
-- `scripts/run-container.sh`: macOS/Linux Docker or Podman launcher with
-  persistent application data and configurable published ports.
-- `scripts/run-container.ps1`: Windows PowerShell equivalent of the container
-  launcher.
 - `pyproject.toml`: package metadata, dependencies, optional technical-analysis
   extras, ruff/pyright/pytest configuration, and console script definition.
 - `uv.lock`: locked dependency graph for `uv` installs.

@@ -64,12 +64,10 @@ class ControlPanelSettings:
     no_technical_tools: bool = False
     json_output: bool = False
     always_on: bool = True
-    auto_start_enabled: bool = False
+    runs_on_weekends: bool = True
     auto_start_time: str = DEFAULT_AUTO_START_TIME
-    auto_start_timezone: str = DEFAULT_AUTO_STOP_TIMEZONE
-    auto_stop_enabled: bool = True
+    schedule_timezone: str = DEFAULT_AUTO_STOP_TIMEZONE
     auto_stop_time: str = DEFAULT_AUTO_STOP_TIME
-    auto_stop_timezone: str = DEFAULT_AUTO_STOP_TIMEZONE
 
 
 def parse_close_time(value: str) -> dt_time:
@@ -103,6 +101,7 @@ def next_market_close(
     now: datetime,
     close_time: dt_time,
     timezone_name: str,
+    runs_on_weekends: bool = True,
 ) -> datetime:
     """Return the next daily scheduled time in UTC."""
     local_zone = ZoneInfo(timezone_name)
@@ -115,6 +114,9 @@ def next_market_close(
     )
     if close <= local_now:
         close += timedelta(days=1)
+    if not runs_on_weekends:
+        while close.weekday() >= 5:
+            close += timedelta(days=1)
     return close.astimezone(UTC)
 
 
@@ -415,20 +417,22 @@ class ControlPanel:
                 callback_url = str(payload["callback_url"]).strip()
                 validate_callback_url(callback_url)
                 self.settings.callback_url = callback_url
-            if "auto_stop_enabled" in payload:
-                self.settings.auto_stop_enabled = bool(payload["auto_stop_enabled"])
-            if "auto_start_enabled" in payload:
-                self.settings.auto_start_enabled = bool(payload["auto_start_enabled"])
             if "always_on" in payload:
                 self.settings.always_on = bool(payload["always_on"])
+            if "runs_on_weekends" in payload:
+                self.settings.runs_on_weekends = bool(payload["runs_on_weekends"])
             if "auto_start_time" in payload:
                 start_time = str(payload["auto_start_time"]).strip()
                 parse_close_time(start_time)
                 self.settings.auto_start_time = start_time
+            if "schedule_timezone" in payload:
+                timezone_name = str(payload["schedule_timezone"]).strip()
+                ZoneInfo(timezone_name)
+                self.settings.schedule_timezone = timezone_name
             if "auto_start_timezone" in payload:
                 timezone_name = str(payload["auto_start_timezone"]).strip()
                 ZoneInfo(timezone_name)
-                self.settings.auto_start_timezone = timezone_name
+                self.settings.schedule_timezone = timezone_name
             if "auto_stop_time" in payload:
                 close_time = str(payload["auto_stop_time"]).strip()
                 parse_close_time(close_time)
@@ -436,14 +440,7 @@ class ControlPanel:
             if "auto_stop_timezone" in payload:
                 timezone_name = str(payload["auto_stop_timezone"]).strip()
                 ZoneInfo(timezone_name)
-                self.settings.auto_stop_timezone = timezone_name
-            if "always_on" in payload:
-                if self.settings.always_on:
-                    self.settings.auto_start_enabled = False
-                    self.settings.auto_stop_enabled = False
-                else:
-                    self.settings.auto_start_enabled = True
-                    self.settings.auto_stop_enabled = True
+                self.settings.schedule_timezone = timezone_name
             if any(key in payload for key in ("client_id", "client_secret")):
                 client_id = str(payload.get("client_id", "")).strip()
                 client_secret = str(payload.get("client_secret", "")).strip()
@@ -466,24 +463,19 @@ class ControlPanel:
             if self.settings.always_on:
                 next_start = None
                 next_close = None
-            elif self.settings.auto_start_enabled:
+            else:
                 next_start = next_market_close(
                     datetime.now(UTC),
                     parse_close_time(self.settings.auto_start_time),
-                    self.settings.auto_start_timezone,
+                    self.settings.schedule_timezone,
+                    runs_on_weekends=self.settings.runs_on_weekends,
                 ).isoformat()
-            else:
-                next_start = None
-            if self.settings.always_on:
-                next_close = None
-            elif self.settings.auto_stop_enabled:
                 next_close = next_market_close(
                     datetime.now(UTC),
                     parse_close_time(self.settings.auto_stop_time),
-                    self.settings.auto_stop_timezone,
+                    self.settings.schedule_timezone,
+                    runs_on_weekends=self.settings.runs_on_weekends,
                 ).isoformat()
-            else:
-                next_close = None
             return {
                 "running": running,
                 "pid": process.pid if running and process is not None else None,
@@ -491,13 +483,11 @@ class ControlPanel:
                 "mcp_port": self.settings.mcp_port,
                 "callback_url": self.settings.callback_url,
                 "always_on": self.settings.always_on,
-                "auto_start_enabled": self.settings.auto_start_enabled,
+                "runs_on_weekends": self.settings.runs_on_weekends,
                 "auto_start_time": self.settings.auto_start_time,
-                "auto_start_timezone": self.settings.auto_start_timezone,
+                "schedule_timezone": self.settings.schedule_timezone,
                 "next_auto_start": next_start,
-                "auto_stop_enabled": self.settings.auto_stop_enabled,
                 "auto_stop_time": self.settings.auto_stop_time,
-                "auto_stop_timezone": self.settings.auto_stop_timezone,
                 "next_auto_stop": next_close,
                 "auth_required": self._auth_context is not None,
                 "auth_url": self._auth_url,
@@ -551,26 +541,29 @@ class ControlPanel:
             if process is None:
                 if self.settings.always_on:
                     return
-                if self.settings.auto_start_enabled:
-                    local_zone = ZoneInfo(self.settings.auto_start_timezone)
-                    local_now = datetime.now(local_zone)
-                    start_time = parse_close_time(self.settings.auto_start_time)
-                    start = local_now.replace(
-                        hour=start_time.hour,
-                        minute=start_time.minute,
-                        second=0,
-                        microsecond=0,
-                    )
-                    today = local_now.date().isoformat()
-                    if local_now >= start and self._last_auto_start_day != today:
-                        self._last_auto_start_day = today
-                        should_auto_start = True
+                local_zone = ZoneInfo(self.settings.schedule_timezone)
+                local_now = datetime.now(local_zone)
+                if not self.settings.runs_on_weekends and local_now.weekday() >= 5:
+                    return
+                start_time = parse_close_time(self.settings.auto_start_time)
+                start = local_now.replace(
+                    hour=start_time.hour,
+                    minute=start_time.minute,
+                    second=0,
+                    microsecond=0,
+                )
+                today = local_now.date().isoformat()
+                if local_now >= start and self._last_auto_start_day != today:
+                    self._last_auto_start_day = today
+                    should_auto_start = True
                 if not should_auto_start:
                     return
 
-            if process is not None and not self.settings.always_on and self.settings.auto_stop_enabled:
-                local_zone = ZoneInfo(self.settings.auto_stop_timezone)
+            if process is not None and not self.settings.always_on:
+                local_zone = ZoneInfo(self.settings.schedule_timezone)
                 local_now = datetime.now(local_zone)
+                if not self.settings.runs_on_weekends and local_now.weekday() >= 5:
+                    return
                 close_time = parse_close_time(self.settings.auto_stop_time)
                 close = local_now.replace(
                     hour=close_time.hour,
@@ -584,8 +577,8 @@ class ControlPanel:
                     threading.Thread(
                         target=self.stop_server,
                         args=(
-                            "automatic trading-day close "
-                            f"({self.settings.auto_stop_time} {self.settings.auto_stop_timezone})",
+                            "automatic scheduled stop "
+                            f"({self.settings.auto_stop_time} {self.settings.schedule_timezone})",
                         ),
                         name="auto-stop",
                         daemon=True,
@@ -662,11 +655,11 @@ def _startup_html() -> str:
     <div class="row"><label for="mcp-host">MCP host</label><input id="mcp-host"></div>
     <div class="row"><label for="mcp-port">MCP port</label><input id="mcp-port" type="number" min="1" max="65535"></div>
     <div class="row"><label for="callback-url">OAuth callback URL</label><input id="callback-url"></div>
-    <div class="row"><label for="always-on">Run MCP continuously</label><input id="always-on" type="checkbox"></div>
-    <div class="row"><label for="start-time">Start time</label><input id="start-time" placeholder="09:30"></div>
-    <div class="row"><label for="start-timezone">Start timezone</label><input id="start-timezone" placeholder="America/New_York"></div>
-    <div class="row"><label for="close-time">Close time</label><input id="close-time" placeholder="16:00"></div>
+  <div class="row"><label for="always-on">MCP server runs all the time</label><input id="always-on" type="checkbox"></div>
+  <div class="row"><label for="start-time">Auto Start time</label><input id="start-time" placeholder="09:30"></div>
+  <div class="row"><label for="close-time">Auto Stop time</label><input id="close-time" placeholder="16:00"></div>
     <div class="row"><label for="timezone">Timezone</label><input id="timezone" placeholder="America/New_York"></div>
+  <div class="row"><label for="weekends">Run on weekends</label><input id="weekends" type="checkbox"></div>
     <div class="row"><label for="client-id">Schwab Client ID</label><input id="client-id" autocomplete="off"></div>
     <div class="row"><label for="client-secret">Schwab Client Secret</label><input id="client-secret" type="password" autocomplete="new-password"></div>
     <button onclick="saveSettings()">Save configuration</button>
@@ -694,15 +687,15 @@ def _startup_html() -> str:
         document.getElementById('mcp-port').value = state.mcp_port;
         document.getElementById('callback-url').value = state.callback_url;
         document.getElementById('always-on').checked = state.always_on;
+        document.getElementById('weekends').checked = state.runs_on_weekends;
         document.getElementById('start-time').value = state.auto_start_time;
-        document.getElementById('start-timezone').value = state.auto_start_timezone;
         document.getElementById('close-time').value = state.auto_stop_time;
-        document.getElementById('timezone').value = state.auto_stop_timezone;
+        document.getElementById('timezone').value = state.schedule_timezone;
         const scheduled = !state.always_on;
         document.getElementById('start-time').disabled = !scheduled;
-        document.getElementById('start-timezone').disabled = !scheduled;
         document.getElementById('close-time').disabled = !scheduled;
         document.getElementById('timezone').disabled = !scheduled;
+        document.getElementById('weekends').disabled = !scheduled;
         document.getElementById('logs').textContent = state.logs.join('\\n');
         document.getElementById('logs').scrollTop = document.getElementById('logs').scrollHeight;
         const auth = document.getElementById('auth');
@@ -757,10 +750,10 @@ def _startup_html() -> str:
         mcp_port: Number(document.getElementById('mcp-port').value),
         callback_url: document.getElementById('callback-url').value,
         always_on: document.getElementById('always-on').checked,
+        runs_on_weekends: document.getElementById('weekends').checked,
         auto_start_time: document.getElementById('start-time').value,
-        auto_start_timezone: document.getElementById('start-timezone').value,
         auto_stop_time: document.getElementById('close-time').value,
-        auto_stop_timezone: document.getElementById('timezone').value
+        schedule_timezone: document.getElementById('timezone').value
       };
       const clientId = document.getElementById('client-id').value;
       const clientSecret = document.getElementById('client-secret').value;
@@ -871,9 +864,9 @@ def run_control_panel(settings: ControlPanelSettings) -> None:
     _port(settings.ui_port, "UI port")
     _port(settings.mcp_port, "MCP port")
     parse_close_time(settings.auto_start_time)
-    ZoneInfo(settings.auto_start_timezone)
+    ZoneInfo(settings.schedule_timezone)
     parse_close_time(settings.auto_stop_time)
-    ZoneInfo(settings.auto_stop_timezone)
+    ZoneInfo(settings.schedule_timezone)
     validate_callback_url(settings.callback_url)
 
     panel = ControlPanel(settings)

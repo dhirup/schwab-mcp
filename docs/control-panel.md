@@ -19,41 +19,7 @@ The callback listener uses a locally generated self-signed certificate. The
 browser certificate warning is expected; verify the displayed address is
 `127.0.0.1` before continuing.
 
-## Quick start
-
-Set the Schwab application credentials:
-
-```bash
-export SCHWAB_CLIENT_ID="..."
-export SCHWAB_CLIENT_SECRET="..."
-```
-
-On macOS, run the published image:
-
-```bash
-./scripts/run-container.sh
-```
-
-On Windows PowerShell, run the published image:
-
-```powershell
-$env:SCHWAB_CLIENT_ID = "..."
-$env:SCHWAB_CLIENT_SECRET = "..."
-.\scripts\run-container.ps1
-```
-
-Then open:
-
-```text
-http://localhost:8888
-```
-
-The launch scripts always use `ghcr.io/dhirup/schwab-mcp:latest` by default.
-Developers can set `SCHWAB_MCP_IMAGE` to test a different already-built image.
-The scripts pull the selected pre-built image before every run and never build
-images from source.
-
-## Docker Compose
+## Quick start (Docker Compose)
 
 Docker Compose keeps the control panel in the normal service and makes the
 ChatGPT tunnel an optional sidecar:
@@ -175,15 +141,13 @@ openssl rand -hex 32
 ## Configuration
 
 The startup page can change the MCP host/port, OAuth callback URL, continuous
-run mode, optional daily auto-start and auto-stop schedules, and saved Schwab
-credentials.
+run mode, optional daily auto-start/auto-stop schedule, weekend scheduling, and
+saved Schwab credentials.
 
 Environment variables:
 
 | Variable | Description | Default |
 |---|---|---|
-| `SCHWAB_MCP_IMAGE` | Container image used by launcher scripts | `ghcr.io/dhirup/schwab-mcp:latest` |
-| `SCHWAB_MCP_CONTAINER_NAME` | Container name | `schwab-mcp-control-panel` |
 | `SCHWAB_MCP_UI_PORT` | Host port published for the UI | `8888` |
 | `SCHWAB_MCP_SERVER_PORT` | Host port published for MCP | `8000` |
 | `SCHWAB_MCP_CALLBACK_PORT` | Host port published for OAuth callback | `8443` |
@@ -191,12 +155,10 @@ Environment variables:
 | `SCHWAB_MCP_SERVER_HOST` | Managed MCP bind host | `127.0.0.1` |
 | `SCHWAB_CALLBACK_URL` | OAuth callback URL | `https://127.0.0.1:8443/callback` |
 | `SCHWAB_MCP_ALWAYS_ON` | Run MCP continuously (ignore schedule) | `true` |
-| `SCHWAB_MCP_AUTO_START` | Enable daily start-time auto-start | `false` |
 | `SCHWAB_MCP_AUTO_START_TIME` | Auto-start time | `09:30` |
-| `SCHWAB_MCP_AUTO_START_TIMEZONE` | IANA timezone | `America/New_York` |
-| `SCHWAB_MCP_AUTO_STOP` | Enable daily close-time auto-stop | `true` |
 | `SCHWAB_MCP_AUTO_STOP_TIME` | Auto-stop time | `16:00` |
-| `SCHWAB_MCP_AUTO_STOP_TIMEZONE` | IANA timezone | `America/New_York` |
+| `SCHWAB_MCP_SCHEDULE_TIMEZONE` | IANA timezone for start/stop schedule | `America/New_York` |
+| `SCHWAB_MCP_RUN_ON_WEEKENDS` | Apply schedule on weekends | `true` |
 | `SCHWAB_MCP_DATA_DIR` | Persistent host data directory | Platform default |
 | `SCHWAB_MCP_AUTH_TOKEN` | Static streamable-HTTP bearer token, 32+ characters | None |
 | `OPENAI_TUNNEL_API_KEY` | Runtime key for Secure MCP Tunnel | None |
