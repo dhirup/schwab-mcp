@@ -164,11 +164,16 @@ def test_start_page_preopens_auth_tab_during_user_click():
     assert "window.open('about:blank', '_blank')" in html
     assert "authWindow.location.replace(state.auth_url)" in html
     assert "Authenticate with Schwab" in html
+    assert "Copy logs" in html
+    assert "Download logs" in html
+    assert "MCP server runs all the time" in html
+    assert "Run on weekends" in html
+    assert "<select id=\"timezone\">" in html
+    assert "settingsDirty = false" in html
+    assert "bindSettingsDirtyTracking()" in html
     assert "document.getElementById('start-btn').disabled = authFailed" in html
     assert "document.getElementById('stop-btn').disabled = authFailed" in html
     assert "document.getElementById('auth-btn').disabled = !authFailed" in html
-    assert "MCP server runs all the time" in html
-    assert "Run on weekends" in html
 
 
 def test_stop_server_terminates_managed_child(monkeypatch, panel: control.ControlPanel):

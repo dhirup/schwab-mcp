@@ -658,7 +658,44 @@ def _startup_html() -> str:
   <div class="row"><label for="always-on">MCP server runs all the time</label><input id="always-on" type="checkbox"></div>
   <div class="row"><label for="start-time">Auto Start time</label><input id="start-time" placeholder="09:30"></div>
   <div class="row"><label for="close-time">Auto Stop time</label><input id="close-time" placeholder="16:00"></div>
-    <div class="row"><label for="timezone">Timezone</label><input id="timezone" placeholder="America/New_York"></div>
+    <div class="row"><label for="timezone">Timezone</label>
+      <select id="timezone">
+        <option value="America/New_York">America/New_York</option>
+        <option value="America/Detroit">America/Detroit</option>
+        <option value="America/Kentucky/Louisville">America/Kentucky/Louisville</option>
+        <option value="America/Kentucky/Monticello">America/Kentucky/Monticello</option>
+        <option value="America/Indiana/Indianapolis">America/Indiana/Indianapolis</option>
+        <option value="America/Indiana/Vincennes">America/Indiana/Vincennes</option>
+        <option value="America/Indiana/Winamac">America/Indiana/Winamac</option>
+        <option value="America/Indiana/Marengo">America/Indiana/Marengo</option>
+        <option value="America/Indiana/Petersburg">America/Indiana/Petersburg</option>
+        <option value="America/Indiana/Vevay">America/Indiana/Vevay</option>
+        <option value="America/Chicago">America/Chicago</option>
+        <option value="America/Indiana/Tell_City">America/Indiana/Tell_City</option>
+        <option value="America/Indiana/Knox">America/Indiana/Knox</option>
+        <option value="America/Menominee">America/Menominee</option>
+        <option value="America/North_Dakota/Center">America/North_Dakota/Center</option>
+        <option value="America/North_Dakota/New_Salem">America/North_Dakota/New_Salem</option>
+        <option value="America/North_Dakota/Beulah">America/North_Dakota/Beulah</option>
+        <option value="America/Denver">America/Denver</option>
+        <option value="America/Boise">America/Boise</option>
+        <option value="America/Phoenix">America/Phoenix</option>
+        <option value="America/Los_Angeles">America/Los_Angeles</option>
+        <option value="America/Anchorage">America/Anchorage</option>
+        <option value="America/Juneau">America/Juneau</option>
+        <option value="America/Sitka">America/Sitka</option>
+        <option value="America/Metlakatla">America/Metlakatla</option>
+        <option value="America/Yakutat">America/Yakutat</option>
+        <option value="America/Nome">America/Nome</option>
+        <option value="America/Adak">America/Adak</option>
+        <option value="Pacific/Honolulu">Pacific/Honolulu</option>
+        <option value="Pacific/Pago_Pago">Pacific/Pago_Pago</option>
+        <option value="Pacific/Guam">Pacific/Guam</option>
+        <option value="Pacific/Saipan">Pacific/Saipan</option>
+        <option value="America/Puerto_Rico">America/Puerto_Rico</option>
+        <option value="America/St_Thomas">America/St_Thomas</option>
+      </select>
+    </div>
   <div class="row"><label for="weekends">Run on weekends</label><input id="weekends" type="checkbox"></div>
     <div class="row"><label for="client-id">Schwab Client ID</label><input id="client-id" autocomplete="off"></div>
     <div class="row"><label for="client-secret">Schwab Client Secret</label><input id="client-secret" type="password" autocomplete="new-password"></div>
@@ -666,14 +703,54 @@ def _startup_html() -> str:
   </div>
   <div class="card">
     <h2>MCP logs</h2>
+    <div class="row">
+      <button onclick="copyLogs()">Copy logs</button>
+      <button onclick="downloadLogs()">Download logs</button>
+    </div>
     <pre id="logs"></pre>
   </div>
   <script>
+    let settingsDirty = false;
+    let syncingSettings = false;
+    let currentLogs = [];
+
     async function request(url, options = {}) {
       const response = await fetch(url, options);
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.message || payload.error || response.statusText);
       return payload;
+    }
+    function applyScheduleFieldState(alwaysOn) {
+      const disabled = Boolean(alwaysOn);
+      document.getElementById('start-time').disabled = disabled;
+      document.getElementById('close-time').disabled = disabled;
+      document.getElementById('timezone').disabled = disabled;
+      document.getElementById('weekends').disabled = disabled;
+    }
+    function markSettingsDirty() {
+      if (!syncingSettings) settingsDirty = true;
+    }
+    function bindSettingsDirtyTracking() {
+      const ids = [
+        'mcp-host',
+        'mcp-port',
+        'callback-url',
+        'always-on',
+        'start-time',
+        'close-time',
+        'timezone',
+        'weekends',
+        'client-id',
+        'client-secret'
+      ];
+      for (const id of ids) {
+        const element = document.getElementById(id);
+        const eventName = element.type === 'checkbox' || element.tagName === 'SELECT' ? 'change' : 'input';
+        element.addEventListener(eventName, markSettingsDirty);
+      }
+      document.getElementById('always-on').addEventListener('change', () => {
+        applyScheduleFieldState(document.getElementById('always-on').checked);
+      });
     }
     async function refresh() {
       try {
@@ -683,21 +760,27 @@ def _startup_html() -> str:
         status.className = state.running ? 'running' : 'stopped';
         document.getElementById('event').textContent =
           `${state.last_event} ${state.next_auto_start ? `Next auto-start: ${state.next_auto_start}` : ''} ${state.next_auto_stop ? `Next auto-stop: ${state.next_auto_stop}` : ''}`;
-        document.getElementById('mcp-host').value = state.mcp_host;
-        document.getElementById('mcp-port').value = state.mcp_port;
-        document.getElementById('callback-url').value = state.callback_url;
-        document.getElementById('always-on').checked = state.always_on;
-        document.getElementById('weekends').checked = state.runs_on_weekends;
-        document.getElementById('start-time').value = state.auto_start_time;
-        document.getElementById('close-time').value = state.auto_stop_time;
-        document.getElementById('timezone').value = state.schedule_timezone;
-        const scheduled = !state.always_on;
-        document.getElementById('start-time').disabled = !scheduled;
-        document.getElementById('close-time').disabled = !scheduled;
-        document.getElementById('timezone').disabled = !scheduled;
-        document.getElementById('weekends').disabled = !scheduled;
-        document.getElementById('logs').textContent = state.logs.join('\\n');
-        document.getElementById('logs').scrollTop = document.getElementById('logs').scrollHeight;
+        if (!settingsDirty) {
+          syncingSettings = true;
+          document.getElementById('mcp-host').value = state.mcp_host;
+          document.getElementById('mcp-port').value = state.mcp_port;
+          document.getElementById('callback-url').value = state.callback_url;
+          document.getElementById('always-on').checked = state.always_on;
+          document.getElementById('weekends').checked = state.runs_on_weekends;
+          document.getElementById('start-time').value = state.auto_start_time;
+          document.getElementById('close-time').value = state.auto_stop_time;
+          document.getElementById('timezone').value = state.schedule_timezone;
+          applyScheduleFieldState(state.always_on);
+          syncingSettings = false;
+        }
+        currentLogs = state.logs || [];
+        const logsElement = document.getElementById('logs');
+        const selection = window.getSelection ? window.getSelection() : null;
+        const copyingLogs = selection && selection.toString().length > 0 && logsElement.contains(selection.anchorNode);
+        if (!copyingLogs) {
+          logsElement.textContent = currentLogs.join('\\n');
+          logsElement.scrollTop = logsElement.scrollHeight;
+        }
         const auth = document.getElementById('auth');
         auth.hidden = !state.auth_required || !state.auth_url;
         document.getElementById('auth-reason').textContent = state.auth_reason || state.callback_error || '';
@@ -710,6 +793,27 @@ def _startup_html() -> str:
       } catch (error) {
         document.getElementById('event').textContent = `Control panel error: ${error}`;
       }
+    }
+    async function copyLogs() {
+      const text = currentLogs.join('\\n');
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (error) {
+        alert(`Could not copy logs: ${error}`);
+      }
+    }
+    function downloadLogs() {
+      const text = currentLogs.join('\\n');
+      const blob = new Blob([text], {type: 'text/plain;charset=utf-8'});
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      const timestamp = new Date().toISOString().replaceAll(':', '-');
+      link.href = url;
+      link.download = `schwab-mcp-logs-${timestamp}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
     }
     async function startServer() {
       const authWindow = window.open('about:blank', '_blank');
@@ -763,9 +867,12 @@ def _startup_html() -> str:
       }
       try { await request('/api/settings', {
         method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
-      }); } catch (error) { alert(error); }
+      });
+      settingsDirty = false;
+      } catch (error) { alert(error); }
       await refresh();
     }
+    bindSettingsDirtyTracking();
     setInterval(refresh, 1000);
     refresh();
   </script>
