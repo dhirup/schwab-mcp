@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, time as dt_time, timedelta
 from html import escape
 from http import HTTPStatus
@@ -43,6 +43,7 @@ _LOG_LIMIT = 500
 _TOKEN_CHECK_INTERVAL_SECONDS = 30.0
 _SUPERVISOR_INTERVAL_SECONDS = 1.0
 _PROCESS_STOP_TIMEOUT_SECONDS = 10.0
+_CONTROL_PANEL_SETTINGS_FILE = "control-panel-settings.json"
 _AUTH_LOG_PATTERN = re.compile(
     r"LoginRequiredError|invalid_grant|invalid[_ -]token|refresh token.*(failed|invalid|expired)|"
     r"token.*(invalid|expired).*refresh|401 Unauthorized",
@@ -68,6 +69,83 @@ class ControlPanelSettings:
     auto_start_time: str = DEFAULT_AUTO_START_TIME
     schedule_timezone: str = DEFAULT_AUTO_STOP_TIMEZONE
     auto_stop_time: str = DEFAULT_AUTO_STOP_TIME
+
+
+def _settings_file_path(token_path: str) -> Path:
+    """Return the persisted UI settings file path in the token directory."""
+    return Path(token_path).expanduser().parent / _CONTROL_PANEL_SETTINGS_FILE
+
+
+def _apply_runtime_settings(settings: ControlPanelSettings, payload: dict[str, Any]) -> None:
+    """Apply runtime-control settings with validation."""
+    if "mcp_host" in payload:
+        host = str(payload["mcp_host"]).strip()
+        if not host:
+            raise ValueError("MCP host cannot be empty")
+        settings.mcp_host = host
+    if "mcp_port" in payload:
+        settings.mcp_port = _port(payload["mcp_port"], "MCP port")
+    if "callback_url" in payload:
+        callback_url = str(payload["callback_url"]).strip()
+        validate_callback_url(callback_url)
+        settings.callback_url = callback_url
+    if "always_on" in payload:
+        settings.always_on = bool(payload["always_on"])
+    if "runs_on_weekends" in payload:
+        settings.runs_on_weekends = bool(payload["runs_on_weekends"])
+    if "auto_start_time" in payload:
+        start_time = str(payload["auto_start_time"]).strip()
+        parse_close_time(start_time)
+        settings.auto_start_time = start_time
+    if "schedule_timezone" in payload:
+        timezone_name = str(payload["schedule_timezone"]).strip()
+        ZoneInfo(timezone_name)
+        settings.schedule_timezone = timezone_name
+    if "auto_start_timezone" in payload:
+        timezone_name = str(payload["auto_start_timezone"]).strip()
+        ZoneInfo(timezone_name)
+        settings.schedule_timezone = timezone_name
+    if "auto_stop_time" in payload:
+        close_time = str(payload["auto_stop_time"]).strip()
+        parse_close_time(close_time)
+        settings.auto_stop_time = close_time
+    if "auto_stop_timezone" in payload:
+        timezone_name = str(payload["auto_stop_timezone"]).strip()
+        ZoneInfo(timezone_name)
+        settings.schedule_timezone = timezone_name
+
+
+def _runtime_settings_payload(settings: ControlPanelSettings) -> dict[str, Any]:
+    """Build the persisted payload for control-panel runtime configuration."""
+    return {
+        "mcp_host": settings.mcp_host,
+        "mcp_port": settings.mcp_port,
+        "callback_url": settings.callback_url,
+        "always_on": settings.always_on,
+        "runs_on_weekends": settings.runs_on_weekends,
+        "auto_start_time": settings.auto_start_time,
+        "schedule_timezone": settings.schedule_timezone,
+        "auto_stop_time": settings.auto_stop_time,
+    }
+
+
+def _write_runtime_settings(settings: ControlPanelSettings) -> None:
+    """Persist control-panel runtime settings in the mounted data directory."""
+    path = _settings_file_path(settings.token_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(_runtime_settings_payload(settings), indent=2, sort_keys=True)
+    path.write_text(f"{payload}\n", encoding="utf-8")
+
+
+def _load_runtime_settings(settings: ControlPanelSettings) -> None:
+    """Load persisted runtime settings if available."""
+    path = _settings_file_path(settings.token_path)
+    if not path.exists():
+        return
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"{path} must contain a JSON object")
+    _apply_runtime_settings(settings, payload)
 
 
 def parse_close_time(value: str) -> dt_time:
@@ -406,41 +484,8 @@ class ControlPanel:
         """Apply settings submitted by the startup page."""
         old_callback = self.settings.callback_url
         with self._lock:
-            if "mcp_host" in payload:
-                host = str(payload["mcp_host"]).strip()
-                if not host:
-                    raise ValueError("MCP host cannot be empty")
-                self.settings.mcp_host = host
-            if "mcp_port" in payload:
-                self.settings.mcp_port = _port(payload["mcp_port"], "MCP port")
-            if "callback_url" in payload:
-                callback_url = str(payload["callback_url"]).strip()
-                validate_callback_url(callback_url)
-                self.settings.callback_url = callback_url
-            if "always_on" in payload:
-                self.settings.always_on = bool(payload["always_on"])
-            if "runs_on_weekends" in payload:
-                self.settings.runs_on_weekends = bool(payload["runs_on_weekends"])
-            if "auto_start_time" in payload:
-                start_time = str(payload["auto_start_time"]).strip()
-                parse_close_time(start_time)
-                self.settings.auto_start_time = start_time
-            if "schedule_timezone" in payload:
-                timezone_name = str(payload["schedule_timezone"]).strip()
-                ZoneInfo(timezone_name)
-                self.settings.schedule_timezone = timezone_name
-            if "auto_start_timezone" in payload:
-                timezone_name = str(payload["auto_start_timezone"]).strip()
-                ZoneInfo(timezone_name)
-                self.settings.schedule_timezone = timezone_name
-            if "auto_stop_time" in payload:
-                close_time = str(payload["auto_stop_time"]).strip()
-                parse_close_time(close_time)
-                self.settings.auto_stop_time = close_time
-            if "auto_stop_timezone" in payload:
-                timezone_name = str(payload["auto_stop_timezone"]).strip()
-                ZoneInfo(timezone_name)
-                self.settings.schedule_timezone = timezone_name
+            updated = replace(self.settings)
+            _apply_runtime_settings(updated, payload)
             if any(key in payload for key in ("client_id", "client_secret")):
                 client_id = str(payload.get("client_id", "")).strip()
                 client_secret = str(payload.get("client_secret", "")).strip()
@@ -448,6 +493,8 @@ class ControlPanel:
                     raise ValueError("client ID and client secret must be provided together")
                 if client_id and client_secret:
                     tokens.save_credentials(tokens.credentials_path(APP_NAME), client_id, client_secret)
+            _write_runtime_settings(updated)
+            self.settings = updated
             self._last_event = "Settings saved. Stop and restart MCP to apply connection changes."
             self._append_log(self._last_event)
 
@@ -940,6 +987,7 @@ class CallbackServer:
 
 def run_control_panel(settings: ControlPanelSettings) -> None:
     """Serve the startup page and OAuth callback listener until interrupted."""
+    _load_runtime_settings(settings)
     _port(settings.ui_port, "UI port")
     _port(settings.mcp_port, "MCP port")
     parse_close_time(settings.auto_start_time)

@@ -261,6 +261,50 @@ def test_save_settings_updates_callback_and_daily_stop(monkeypatch, panel: contr
     assert panel.settings.schedule_timezone == "America/Chicago"
     assert panel.settings.auto_stop_time == "15:30"
     assert reconfigured is True
+    persisted_path = Path(panel.settings.token_path).parent / "control-panel-settings.json"
+    saved = persisted_path.read_text(encoding="utf-8")
+    assert '"always_on": false' in saved
+    assert '"schedule_timezone": "America/Chicago"' in saved
+
+
+def test_load_runtime_settings_overrides_startup_defaults(tmp_path: Path):
+    settings = control.ControlPanelSettings(token_path=str(tmp_path / "token.yaml"))
+    persisted_path = Path(settings.token_path).parent / "control-panel-settings.json"
+    persisted_path.write_text(
+        (
+            '{\n'
+            '  "always_on": false,\n'
+            '  "auto_start_time": "09:35",\n'
+            '  "auto_stop_time": "15:45",\n'
+            '  "callback_url": "https://127.0.0.1:9443/callback",\n'
+            '  "mcp_host": "127.0.0.1",\n'
+            '  "mcp_port": 9001,\n'
+            '  "runs_on_weekends": false,\n'
+            '  "schedule_timezone": "America/Chicago"\n'
+            '}\n'
+        ),
+        encoding="utf-8",
+    )
+
+    control._load_runtime_settings(settings)
+
+    assert settings.always_on is False
+    assert settings.auto_start_time == "09:35"
+    assert settings.auto_stop_time == "15:45"
+    assert settings.callback_url == "https://127.0.0.1:9443/callback"
+    assert settings.mcp_host == "127.0.0.1"
+    assert settings.mcp_port == 9001
+    assert settings.runs_on_weekends is False
+    assert settings.schedule_timezone == "America/Chicago"
+
+
+def test_load_runtime_settings_rejects_non_object_payload(tmp_path: Path):
+    settings = control.ControlPanelSettings(token_path=str(tmp_path / "token.yaml"))
+    persisted_path = Path(settings.token_path).parent / "control-panel-settings.json"
+    persisted_path.write_text("[]\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="must contain a JSON object"):
+        control._load_runtime_settings(settings)
 
 
 def test_supervisor_auto_start_uses_daily_start_schedule(monkeypatch, panel: control.ControlPanel):

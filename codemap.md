@@ -16,7 +16,9 @@ Discord/Signal approval infrastructure for write operations.
   and `save-credentials`.
 - `src/schwab_mcp/control_panel.py`: browser startup page, managed MCP child
   process, captured logs, HTTPS OAuth callback listener, token exchange, and
-  configurable always-on mode with optional daily auto-start/auto-stop scheduler.
+  configurable always-on mode with optional daily auto-start/auto-stop
+  scheduler; runtime settings are persisted in the mounted data directory and
+  reloaded on startup.
 - `src/schwab_mcp/server.py`: `SchwabMCPServer` construction, lifespan wiring,
   tool/resource registration, result transformation, and stdio serving.
 - `src/schwab_mcp/tools/__init__.py`: MCP tool registration aggregator.
@@ -77,7 +79,8 @@ Discord/Signal approval infrastructure for write operations.
    `:8888`, supervises a streamable-HTTP MCP child on `:8000`, listens for
    Schwab OAuth callbacks over HTTPS on the configured callback port, surfaces
    child logs to the UI, starts MCP on launch by default in always-on mode, and
-   applies optional daily auto-start/auto-stop scheduling when always-on is disabled.
+   applies optional daily auto-start/auto-stop scheduling when always-on is
+   disabled. Saved UI settings are loaded from persistent data before startup.
 
 ## Integration Points
 

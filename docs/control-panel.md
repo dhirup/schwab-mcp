@@ -144,6 +144,16 @@ The startup page can change the MCP host/port, OAuth callback URL, continuous
 run mode, optional daily auto-start/auto-stop schedule, weekend scheduling, and
 saved Schwab credentials.
 
+When you click **Save configuration**, the control-panel runtime settings are
+persisted to:
+
+```text
+.schwab-mcp-data/control-panel-settings.json
+```
+
+Those saved settings are loaded on control-panel startup. Environment variables
+still provide the initial defaults when this file does not exist.
+
 Environment variables:
 
 | Variable | Description | Default |
@@ -200,4 +210,5 @@ If startup authentication is required or token age exceeds the allowed maximum:
 6. Check the startup-page log panel for callback exchange errors.
 
 Tokens and generated callback certificates are stored in the mounted data
-directory. Preserve that directory across container restarts.
+directory along with persisted control-panel runtime settings. Preserve that
+directory across container restarts.

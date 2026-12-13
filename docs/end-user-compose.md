@@ -107,6 +107,10 @@ The control panel lets you:
 - View MCP logs
 - Authenticate with Schwab from the page when token refresh/login is needed
 
+When you save settings in the control panel UI, those values are persisted to
+`.schwab-mcp-data/control-panel-settings.json` and loaded automatically on the
+next startup.
+
 By default, the control panel runs MCP continuously and starts it on launch.
 If you disable continuous mode in the UI, daily auto-start and auto-stop
 scheduling controls (including weekend behavior) become active. If Schwab
@@ -143,11 +147,12 @@ Compose stores persistent data in:
 ```
 
 It contains the Schwab token, saved credentials, and OAuth callback
-certificate:
+certificate, plus saved control-panel runtime configuration:
 
 ```text
 .schwab-mcp-data/token.yaml
 .schwab-mcp-data/credentials.yaml
+.schwab-mcp-data/control-panel-settings.json
 .schwab-mcp-data/ssl/callback-cert.pem
 .schwab-mcp-data/ssl/callback-key.pem
 ```
