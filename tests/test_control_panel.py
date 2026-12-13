@@ -169,6 +169,12 @@ def test_start_page_preopens_auth_tab_during_user_click():
     assert "MCP server runs all the time" in html
     assert "Run on weekends" in html
     assert "<select id=\"timezone\">" in html
+    assert "EST/EDT (America/New_York)" in html
+    assert "CST/CDT (America/Chicago)" in html
+    assert "MST/MDT (America/Denver)" in html
+    assert "PST/PDT (America/Los_Angeles)" in html
+    assert "AKST/AKDT (America/Anchorage)" in html
+    assert "HST (Pacific/Honolulu)" in html
     assert "settingsDirty = false" in html
     assert "bindSettingsDirtyTracking()" in html
     assert "document.getElementById('start-btn').disabled = authFailed" in html

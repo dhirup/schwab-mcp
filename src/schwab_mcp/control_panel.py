@@ -660,40 +660,12 @@ def _startup_html() -> str:
   <div class="row"><label for="close-time">Auto Stop time</label><input id="close-time" placeholder="16:00"></div>
     <div class="row"><label for="timezone">Timezone</label>
       <select id="timezone">
-        <option value="America/New_York">America/New_York</option>
-        <option value="America/Detroit">America/Detroit</option>
-        <option value="America/Kentucky/Louisville">America/Kentucky/Louisville</option>
-        <option value="America/Kentucky/Monticello">America/Kentucky/Monticello</option>
-        <option value="America/Indiana/Indianapolis">America/Indiana/Indianapolis</option>
-        <option value="America/Indiana/Vincennes">America/Indiana/Vincennes</option>
-        <option value="America/Indiana/Winamac">America/Indiana/Winamac</option>
-        <option value="America/Indiana/Marengo">America/Indiana/Marengo</option>
-        <option value="America/Indiana/Petersburg">America/Indiana/Petersburg</option>
-        <option value="America/Indiana/Vevay">America/Indiana/Vevay</option>
-        <option value="America/Chicago">America/Chicago</option>
-        <option value="America/Indiana/Tell_City">America/Indiana/Tell_City</option>
-        <option value="America/Indiana/Knox">America/Indiana/Knox</option>
-        <option value="America/Menominee">America/Menominee</option>
-        <option value="America/North_Dakota/Center">America/North_Dakota/Center</option>
-        <option value="America/North_Dakota/New_Salem">America/North_Dakota/New_Salem</option>
-        <option value="America/North_Dakota/Beulah">America/North_Dakota/Beulah</option>
-        <option value="America/Denver">America/Denver</option>
-        <option value="America/Boise">America/Boise</option>
-        <option value="America/Phoenix">America/Phoenix</option>
-        <option value="America/Los_Angeles">America/Los_Angeles</option>
-        <option value="America/Anchorage">America/Anchorage</option>
-        <option value="America/Juneau">America/Juneau</option>
-        <option value="America/Sitka">America/Sitka</option>
-        <option value="America/Metlakatla">America/Metlakatla</option>
-        <option value="America/Yakutat">America/Yakutat</option>
-        <option value="America/Nome">America/Nome</option>
-        <option value="America/Adak">America/Adak</option>
-        <option value="Pacific/Honolulu">Pacific/Honolulu</option>
-        <option value="Pacific/Pago_Pago">Pacific/Pago_Pago</option>
-        <option value="Pacific/Guam">Pacific/Guam</option>
-        <option value="Pacific/Saipan">Pacific/Saipan</option>
-        <option value="America/Puerto_Rico">America/Puerto_Rico</option>
-        <option value="America/St_Thomas">America/St_Thomas</option>
+        <option value="America/New_York">EST/EDT (America/New_York)</option>
+        <option value="America/Chicago">CST/CDT (America/Chicago)</option>
+        <option value="America/Denver">MST/MDT (America/Denver)</option>
+        <option value="America/Los_Angeles">PST/PDT (America/Los_Angeles)</option>
+        <option value="America/Anchorage">AKST/AKDT (America/Anchorage)</option>
+        <option value="Pacific/Honolulu">HST (Pacific/Honolulu)</option>
       </select>
     </div>
   <div class="row"><label for="weekends">Run on weekends</label><input id="weekends" type="checkbox"></div>
