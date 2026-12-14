@@ -81,14 +81,6 @@ Pull the latest image and start the service:
 
 ```bash
 docker compose pull
-docker compose --profile local up -d
-```
-
-Use the `local` profile when you want a host-local MCP endpoint on
-`http://localhost:8000/mcp`. For tunnel-only usage (no host `8000` publish),
-start without `local`:
-
-```bash
 docker compose up -d
 ```
 
@@ -127,16 +119,8 @@ The MCP endpoint inside the Compose network is always:
 ```text
 http://schwab-mcp:8000/mcp
 ```
-
-With `--profile local`, the same endpoint is also published to:
-
-```text
-http://localhost:8000/mcp
-```
-
-Without `local`, host port `8000` is not published. This reduces local attack
-surface while still allowing tunnel sidecars to reach MCP over the private
-Compose network.
+The endpoint is not published to the host. Tunnel sidecars reach MCP over the
+private Compose network.
 
 ## Persistent files
 
@@ -325,15 +309,13 @@ docker compose --profile claude stop claude-tunnel
 | Port | Purpose |
 |---|---|
 | `8888` | Control panel |
-| `8000` | MCP streamable-HTTP endpoint (published on host only with `--profile local`) |
 | `8443` | Schwab OAuth callback |
 | `8081` | Optional OpenAI tunnel-client admin UI |
 | `4040` | Optional ngrok local API/UI port (may be unavailable on ngrok v3 image defaults) |
 
 All published ports are bound to host loopback (`127.0.0.1`) by default. The
 MCP service listens on `0.0.0.0` inside the private Compose network so tunnel
-sidecars can reach it. Port `8000` is exposed on host interfaces only when the
-`local` profile is enabled.
+sidecars can reach it, but port `8000` is not published to the host.
 
 Ports can be changed in `.env`. If `SCHWAB_MCP_CALLBACK_PORT` changes, update
 `SCHWAB_CALLBACK_URL` and the callback URL registered in the Schwab developer

@@ -159,7 +159,7 @@ Environment variables:
 | Variable | Description | Default |
 |---|---|---|
 | `SCHWAB_MCP_UI_PORT` | Host port published for the UI | `8888` |
-| `SCHWAB_MCP_SERVER_PORT` | Host port published for MCP | `8000` |
+| `SCHWAB_MCP_SERVER_PORT` | Port for the managed MCP server | `8000` |
 | `SCHWAB_MCP_CALLBACK_PORT` | Host port published for OAuth callback | `8443` |
 | `SCHWAB_MCP_UI_HOST` | Control-panel bind host | `127.0.0.1` |
 | `SCHWAB_MCP_SERVER_HOST` | Managed MCP bind host | `127.0.0.1` |
@@ -180,8 +180,9 @@ Environment variables:
 
 The container command overrides the UI and MCP bind hosts to `0.0.0.0` because
 services must be reachable from other Compose containers. Host port mappings
-are bound to `127.0.0.1`, so the control panel, MCP endpoint, OAuth callback,
-and tunnel admin UI are not exposed on the host's LAN or public interfaces.
+are bound to `127.0.0.1`, so the control panel, OAuth callback, and tunnel
+admin UI are not exposed on the host's LAN or public interfaces. Compose does
+not publish the MCP endpoint to the host.
 
 ## Manual container command
 
