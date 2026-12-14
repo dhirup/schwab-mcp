@@ -49,7 +49,8 @@ Discord/Signal approval infrastructure for write operations.
   download `compose.yaml` and `.env.example`.
 - `compose.yaml`: Docker Compose deployment with the control panel/MCP service
   plus optional OpenAI Secure MCP Tunnel and ngrok profiles for ChatGPT and
-  Claude remote connectors.
+  Claude remote connectors. The Claude profile also publishes the MCP endpoint
+  to host loopback through a profile-scoped proxy.
 - `.env.example`: environment template for Compose, including optional tunnel
   token configuration.
 - `pyproject.toml`: package metadata, dependencies, optional technical-analysis

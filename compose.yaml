@@ -61,6 +61,20 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  claude-mcp-port:
+    image: alpine/socat:1.8.0.3
+    profiles:
+      - claude
+    command:
+      - TCP-LISTEN:8000,fork,reuseaddr
+      - TCP:schwab-mcp:8000
+    ports:
+      - "127.0.0.1:${SCHWAB_MCP_SERVER_PORT:-8000}:8000"
+    depends_on:
+      schwab-mcp:
+        condition: service_healthy
+    restart: unless-stopped
+
   claude-tunnel:
     image: ${NGROK_IMAGE:-ngrok/ngrok:latest}
     profiles:

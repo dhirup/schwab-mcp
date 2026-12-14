@@ -98,6 +98,10 @@ profile. It runs ngrok with the account's stable free development domain:
 docker compose --profile claude up -d
 ```
 
+This profile also publishes the MCP endpoint on host loopback at
+`http://localhost:8000/mcp`. Set `SCHWAB_MCP_SERVER_PORT` in `.env` to use a
+different host port.
+
 Set `NGROK_AUTHTOKEN` and a strong `SCHWAB_MCP_AUTH_TOKEN` in `.env` before
 starting the profile. The ngrok admin UI is available at
 `http://localhost:4040`; add the reported HTTPS URL plus `/mcp` as one custom
@@ -159,7 +163,7 @@ Environment variables:
 | Variable | Description | Default |
 |---|---|---|
 | `SCHWAB_MCP_UI_PORT` | Host port published for the UI | `8888` |
-| `SCHWAB_MCP_SERVER_PORT` | Port for the managed MCP server | `8000` |
+| `SCHWAB_MCP_SERVER_PORT` | Managed MCP port and Claude-profile host port | `8000` |
 | `SCHWAB_MCP_CALLBACK_PORT` | Host port published for OAuth callback | `8443` |
 | `SCHWAB_MCP_UI_HOST` | Control-panel bind host | `127.0.0.1` |
 | `SCHWAB_MCP_SERVER_HOST` | Managed MCP bind host | `127.0.0.1` |
@@ -181,8 +185,8 @@ Environment variables:
 The container command overrides the UI and MCP bind hosts to `0.0.0.0` because
 services must be reachable from other Compose containers. Host port mappings
 are bound to `127.0.0.1`, so the control panel, OAuth callback, and tunnel
-admin UI are not exposed on the host's LAN or public interfaces. Compose does
-not publish the MCP endpoint to the host.
+admin UI are not exposed on the host's LAN or public interfaces. The MCP
+endpoint is published to host loopback only by the `claude` profile.
 
 ## Manual container command
 

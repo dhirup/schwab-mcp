@@ -189,9 +189,10 @@ In ChatGPT Plugins:
 
 ## Optional: connect Claude Desktop and iPhone through ngrok
 
-The `claude` Compose profile publishes no MCP port publicly by itself. It runs
-ngrok, which provides a free account-assigned HTTPS domain for a personal
-Claude connector.
+The `claude` Compose profile publishes the MCP endpoint on host loopback at
+`http://localhost:8000/mcp`. It also runs ngrok, which provides a free
+account-assigned HTTPS domain for a personal Claude connector. The host port
+can be changed with `SCHWAB_MCP_SERVER_PORT` in `.env`.
 
 1. Create a free ngrok account.
 2. Copy the ngrok auth token.
@@ -309,13 +310,15 @@ docker compose --profile claude stop claude-tunnel
 | Port | Purpose |
 |---|---|
 | `8888` | Control panel |
+| `8000` | MCP endpoint on host loopback (only with the `claude` profile) |
 | `8443` | Schwab OAuth callback |
 | `8081` | Optional OpenAI tunnel-client admin UI |
 | `4040` | Optional ngrok local API/UI port (may be unavailable on ngrok v3 image defaults) |
 
 All published ports are bound to host loopback (`127.0.0.1`) by default. The
 MCP service listens on `0.0.0.0` inside the private Compose network so tunnel
-sidecars can reach it, but port `8000` is not published to the host.
+sidecars can reach it. Port `8000` is published to host loopback only when the
+`claude` profile is enabled.
 
 Ports can be changed in `.env`. If `SCHWAB_MCP_CALLBACK_PORT` changes, update
 `SCHWAB_CALLBACK_URL` and the callback URL registered in the Schwab developer
