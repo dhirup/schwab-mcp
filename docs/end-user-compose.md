@@ -148,6 +148,8 @@ if you intentionally want to remove saved authentication data.
 
 The OpenAI tunnel sidecar is disabled by default.
 
+![ChatGPT Secure MCP Tunnel architecture](chatgpt-architecture.png)
+
 In OpenAI Platform:
 
 1. Create a tunnel in organization tunnel settings.
@@ -193,6 +195,8 @@ The `claude` Compose profile publishes the MCP endpoint on host loopback at
 `http://localhost:8000/mcp`. It also runs ngrok, which provides a free
 account-assigned HTTPS domain for a personal Claude connector. The host port
 can be changed with `SCHWAB_MCP_SERVER_PORT` in `.env`.
+
+![Claude and local MCP architecture](claude-architecture.png)
 
 1. Create a free ngrok account.
 2. Copy the ngrok auth token.
